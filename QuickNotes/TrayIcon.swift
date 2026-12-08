@@ -1,0 +1,49 @@
+import AppKit
+
+/// The menu bar ("tray") icon: New Note, Settings…, Quit.
+@MainActor
+final class TrayIcon: NSObject {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let store: NoteStore
+    let menu = NSMenu()
+
+    var isVisible: Bool { item.isVisible }
+    var accessibilityTitle: String? { item.button?.accessibilityTitle() }
+    var image: NSImage? { item.button?.image }
+
+    init(store: NoteStore? = nil) {
+        self.store = store ?? .shared
+        super.init()
+        if let button = item.button {
+            button.image = NSImage(named: "MenuBarIcon") // template: tinted by the menu bar
+            button.setAccessibilityTitle("QuickNotes")
+            button.toolTip = "QuickNotes"
+        }
+        menu.addItem(entry("New Note", #selector(newNote)))
+        menu.addItem(entry("Settings…", #selector(openSettings)))
+        menu.addItem(.separator())
+        menu.addItem(entry("Quit QuickNotes", #selector(quit)))
+        item.menu = menu
+    }
+
+    private func entry(_ title: String, _ action: Selector) -> NSMenuItem {
+        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        menuItem.target = self
+        return menuItem
+    }
+
+    @objc private func newNote() {
+        store.newNoteInMainWindow()
+        MainWindow.open?()
+        NSApp.activate()
+    }
+
+    @objc private func openSettings() {
+        NSApp.activate()
+        MainWindow.openSettings?()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+}
