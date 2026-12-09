@@ -316,11 +316,15 @@ final class QuickNotesUITests: XCTestCase {
         XCTAssertTrue(notesList.isHittable, "hiding the outline hid the notes list")
     }
 
-    func testNewNoteButtonIsInTheToolbarNotAnOverflowMenu() {
+    func testNewNoteAndFolderButtonsAreBesideTheVaultName() {
         launch()
         let button = app.buttons["newNoteButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         XCTAssertTrue(button.isHittable)
+        let vault = app.descendants(matching: .any)["vaultSwitcher"].firstMatch
+        XCTAssertEqual(button.frame.midY, vault.frame.midY, accuracy: 8, "not on the vault name's row")
+        XCTAssertEqual(app.buttons["newFolderButton"].frame.midY, vault.frame.midY, accuracy: 8)
+        XCTAssertLessThan(button.frame.maxX, notesList.frame.maxX + 1, "not in the sidebar")
         button.click()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertEqual(notesList.cells.count, 1)
@@ -432,7 +436,8 @@ final class QuickNotesUITests: XCTestCase {
         app.toolbars.buttons["Hide Sidebar"].click()
         XCTAssertTrue(app.toolbars.buttons["Show Sidebar"].waitForExistence(timeout: 5))
 
-        XCTAssertFalse(app.buttons["newFolderButton"].exists, "folder button left behind")
+        let folder = app.buttons["newFolderButton"]
+        XCTAssertFalse(folder.exists && folder.isHittable, "folder button left behind")
         let overflow = app.toolbars.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'overflow' OR label CONTAINS[c] 'more'"))
         XCTAssertEqual(overflow.count, 0, "toolbar overflow (») shown")
 
@@ -444,7 +449,7 @@ final class QuickNotesUITests: XCTestCase {
         launch()
         let newNote = app.buttons["newNoteButton"]
         XCTAssertTrue(newNote.waitForExistence(timeout: 5))
-        let editorMode = app.radioButtons["Editor Only"]
+        let editorMode = app.buttons["viewMode.edit"]
         XCTAssertTrue(editorMode.exists)
         XCTAssertNotEqual(newNote.screenshot().pngRepresentation, editorMode.screenshot().pngRepresentation)
     }
@@ -459,7 +464,7 @@ final class QuickNotesUITests: XCTestCase {
         ])
         openNote("alpha")
         app.typeKey("l", modifierFlags: [.command, .shift])
-        let field = app.searchFields.firstMatch
+        let field = app.textFields["searchAllField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         app.typeText("needle")
 
@@ -473,9 +478,54 @@ final class QuickNotesUITests: XCTestCase {
         wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 5)
     }
 
-    // MARK: Formatting bar and Settings button
+    func testSearchAllOpensFromItsButtonAndClosesWithXOrTheShortcut() {
+        launch(seeding: ["a.md": seedNote("x")])
+        let field = app.textFields["searchAllField"]
+        XCTAssertFalse(field.exists, "search starts hidden")
+
+        app.buttons["searchAllButton"].click()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeText("zzz")
+        XCTAssertTrue(app.outlines["searchResults"].waitForExistence(timeout: 5))
+        app.buttons["closeSearchAll"].click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row("a").waitForExistence(timeout: 5), "notes list not back")
+
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "the shortcut should close it too")
+    }
+
+    // MARK: Formatting bar and toolbar buttons
+
+    /// Turns on the formatting bar and the Settings and Print buttons (all off by default).
+    private func showAllChrome() {
+        app.launchArguments += ["-showFormatBar", "YES", "-showSettingsButton", "YES", "-showPrintButton", "YES"]
+    }
+
+    func testFormattingBarSettingsAndPrintButtonsAreOffByDefault() {
+        launch(seeding: ["f.md": seedNote("Hello")])
+        openNote("f")
+        XCTAssertFalse(app.buttons["formatBar.bold"].exists)
+        XCTAssertFalse(app.buttons["settingsButton"].exists)
+        XCTAssertFalse(app.buttons["printButton"].exists)
+    }
+
+    func testFormatBarIsInTheToolbarBetweenTheTitleAndTheViewButtons() {
+        showAllChrome()
+        launch(seeding: ["f.md": seedNote("Hello")])
+        openNote("f")
+        let bold = app.toolbars.buttons["formatBar.bold"]
+        XCTAssertTrue(bold.waitForExistence(timeout: 5), "not in the toolbar")
+        XCTAssertLessThan(bold.frame.maxX, app.buttons["viewMode.edit"].frame.minX)
+        XCTAssertGreaterThan(bold.frame.minX, editor.frame.minX)
+        showPreviewOnly()
+        XCTAssertTrue(bold.waitForNonExistence(timeout: 5), "shown without the editor")
+    }
 
     func testFormatBarButtonsFormatTheSelection() {
+        showAllChrome()
         launch(seeding: ["f.md": seedNote("Hello")])
         openNote("f")
         editor.click()
@@ -488,24 +538,26 @@ final class QuickNotesUITests: XCTestCase {
         XCTAssertEqual(editorText, "- ***Hello***")
     }
 
-    func testSettingsCanHideTheFormatBarAndTheSettingsButton() {
+    func testSettingsShowAndHideTheFormatBarAndTheSettingsAndPrintButtons() {
+        // No launch arguments here: they would override what Settings saves.
         launch(seeding: ["f.md": seedNote("Hello")])
         openNote("f")
-        XCTAssertTrue(app.buttons["formatBar.bold"].exists)
-        let gear = app.buttons["settingsButton"]
-        XCTAssertTrue(gear.exists)
-        gear.click()
-
+        app.typeKey(",", modifierFlags: .command)
         let generalTab = app.toolbars.buttons["General"]
         XCTAssertTrue(generalTab.waitForExistence(timeout: 5), "Settings didn't open")
         generalTab.click()
-        let barToggle = app.checkBoxes["showFormatBarToggle"]
-        XCTAssertTrue(barToggle.waitForExistence(timeout: 5))
-        barToggle.click()
-        app.checkBoxes["showSettingsButtonToggle"].click()
+        let toggles = ["showFormatBarToggle", "showSettingsButtonToggle", "showPrintButtonToggle"]
+        XCTAssertTrue(app.checkBoxes[toggles[0]].waitForExistence(timeout: 5))
+        func allShown(_ shown: Bool) -> NSPredicate {
+            NSPredicate { _, _ in
+                ["formatBar.bold", "settingsButton", "printButton"].allSatisfy { self.app.buttons[$0].exists == shown }
+            }
+        }
 
-        let gone = NSPredicate { _, _ in !self.app.buttons["formatBar.bold"].exists && !self.app.buttons["settingsButton"].exists }
-        wait(for: [expectation(for: gone, evaluatedWith: nil)], timeout: 5)
+        for t in toggles { app.checkBoxes[t].click() }
+        wait(for: [expectation(for: allShown(true), evaluatedWith: nil)], timeout: 5)
+        for t in toggles { app.checkBoxes[t].click() }
+        wait(for: [expectation(for: allShown(false), evaluatedWith: nil)], timeout: 5)
     }
 
     func testGlobalNewNoteShortcutIsInTheShortcutsSettings() {
@@ -532,6 +584,72 @@ final class QuickNotesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["⌘B is already used by Bold."].waitForExistence(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertEqual(recorder.label, "⇧⌘Y")
+    }
+
+    func testViewMenuShowsAndHidesTheFormattingBar() {
+        newNoteAfterLaunch("x")
+        XCTAssertFalse(app.buttons["formatBar.bold"].exists)
+        // The menu bar can be hidden while tests run, so use the item's shortcut
+        // and check the item's title follows.
+        XCTAssertTrue(app.menuItems["Show Formatting Bar"].exists)
+        app.typeKey("b", modifierFlags: [.command, .shift])
+        XCTAssertTrue(app.buttons["formatBar.bold"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuItems["Hide Formatting Bar"].waitForExistence(timeout: 5))
+        app.typeKey("b", modifierFlags: [.command, .shift])
+        XCTAssertTrue(app.buttons["formatBar.bold"].waitForNonExistence(timeout: 5))
+    }
+
+    func testAppShortcutsAreListedAndCanBeChanged() {
+        launch()
+        app.typeKey(",", modifierFlags: .command)
+        let tab = app.toolbars.buttons["Shortcuts"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5))
+        tab.click()
+        for id in ["newNote", "find", "editorOnly", "sidebar", "outline", "formatBar"] {
+            XCTAssertTrue(app.buttons["shortcut.app.\(id)"].waitForExistence(timeout: 5), "\(id) not listed")
+        }
+        let recorder = app.buttons["shortcut.app.newFolder"]
+        XCTAssertEqual(recorder.label, "⇧⌘N")
+        recorder.click()
+        app.typeKey("j", modifierFlags: .command)
+        XCTAssertEqual(recorder.label, "⌘J")
+        app.windows.containing(.button, identifier: "shortcut.app.newFolder").firstMatch
+            .typeKey("w", modifierFlags: .command)
+
+        app.typeKey("j", modifierFlags: .command)
+        XCTAssertTrue(renameField.waitForExistence(timeout: 5), "⌘J didn't make a folder")
+    }
+
+    func testDatesCanBeHiddenInTheNotesList() {
+        app.launchArguments += ["-noteDateFormat", "dayFirst"]
+        launch(seeding: ["a.md": seedNote("x")])
+        let f = DateFormatter()
+        f.dateFormat = "dd/MM/yyyy"
+        let date = notesList.staticTexts[f.string(from: Date())]
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+
+        app.typeKey(",", modifierFlags: .command)
+        let generalTab = app.toolbars.buttons["General"]
+        XCTAssertTrue(generalTab.waitForExistence(timeout: 5))
+        generalTab.click()
+        let toggle = app.checkBoxes["showDatesToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.click()
+        XCTAssertTrue(date.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row("a").exists)
+    }
+
+    func testNotesAndFoldersCanBeShownInFinder() {
+        launch(seeding: ["a.md": seedNote("x")])
+        row("a").rightClick()
+        XCTAssertTrue(app.menuItems["Show in Finder"].waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        app.buttons["newFolderButton"].click()
+        typeName("Work")
+        XCTAssertTrue(row("Work").waitForExistence(timeout: 5))
+        row("Work").rightClick()
+        XCTAssertTrue(app.menuItems["Show in Finder"].waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     func testDateFormatSettingChangesTheSidebarDates() {
@@ -676,7 +794,7 @@ final class QuickNotesUITests: XCTestCase {
         app.typeKey("f", modifierFlags: [.command, .shift])
         XCTAssertTrue(findField.waitForExistence(timeout: 5))
         findField.typeText("cat")
-        let replace = app.textFields["replaceField"]
+        let replace = app.searchFields["replaceField"]
         replace.click()
         replace.typeText("dog")
 
@@ -690,6 +808,28 @@ final class QuickNotesUITests: XCTestCase {
 
         app.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(editorText, "dog Cat cat", "replace all is one undo step")
+    }
+
+    func testPrintButtonOpensThePrintPanel() {
+        showAllChrome()
+        launch(seeding: ["p.md": seedNote("# Hello")])
+        XCTAssertFalse(app.buttons["printButton"].isEnabled, "nothing to print yet")
+        openNote("p")
+        app.buttons["printButton"].click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 10), "print panel didn't open")
+        app.sheets.firstMatch.buttons["Cancel"].click()
+    }
+
+    func testCloseButtonIsFullyVisibleWithReplaceShown() {
+        newNoteAfterLaunch("x")
+        app.typeKey("f", modifierFlags: [.command, .shift])
+        XCTAssertTrue(findField.waitForExistence(timeout: 5))
+        let close = app.buttons["closeFind"]
+        XCTAssertTrue(close.isHittable)
+        XCTAssertLessThanOrEqual(close.frame.maxX, editor.frame.maxX, "close button cut off")
+        XCTAssertGreaterThan(close.frame.width, 10, "close button squeezed")
+        close.click()
+        XCTAssertTrue(findField.waitForNonExistence(timeout: 5))
     }
 
     func testEscapeClosesTheFindBar() {

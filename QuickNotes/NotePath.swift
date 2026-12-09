@@ -6,4 +6,9 @@ enum NotePath {
         pasteboard.clearContents()
         pasteboard.setString(url.path, forType: .string)
     }
+
+    /// Opens a Finder window with `url` selected.
+    static func showInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
 }

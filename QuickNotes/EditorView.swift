@@ -228,6 +228,32 @@ final class NoteTextView: NSTextView {
         return super.validateUserInterfaceItem(item)
     }
 
+    // MARK: Cursor
+
+    /// Views drawn over the text (the find bar) get the arrow cursor rather
+    /// than the I-beam: the text view's tracking area still covers them.
+    override func mouseMoved(with event: NSEvent) {
+        if let cover = coveringView(at: event) { if !Self.isTextInput(cover) { NSCursor.arrow.set() }; return }
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if let cover = coveringView(at: event) { if !Self.isTextInput(cover) { NSCursor.arrow.set() }; return }
+        super.cursorUpdate(with: event)
+    }
+
+    /// The view on top at the event's location, if it isn't this text view.
+    private func coveringView(at event: NSEvent) -> NSView? {
+        guard let content = window?.contentView else { return nil }
+        let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        guard let hit = content.hitTest(point), hit !== self, !hit.isDescendant(of: self) else { return nil }
+        return hit
+    }
+
+    private static func isTextInput(_ view: NSView) -> Bool {
+        view is NSTextField || view is NSText
+    }
+
     override func paste(_ sender: Any?) {
         if let noteURL, let markdown = PastedImage.markdown(from: .general, besideNote: noteURL) {
             insertText(markdown, replacementRange: selectedRange())

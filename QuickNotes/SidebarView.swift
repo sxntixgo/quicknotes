@@ -3,12 +3,10 @@ import SwiftUI
 struct SidebarView: View {
     @EnvironmentObject var store: NoteStore
     @ObservedObject private var search = NoteSearchModel.shared
-    @FocusState private var searchFocused: Bool
     @ObservedObject private var hotKey = HotKeySettings.shared
     @AppStorage(NoteDateFormat.storageKey) private var dateFormat: NoteDateFormat = .system
-    /// False while the sidebar is collapsed: its toolbar buttons go too
-    /// (otherwise they linger in the window toolbar behind a » menu).
-    var isVisible = true
+    @AppStorage(NoteDateFormat.showKey) private var showDates = true
+    @ObservedObject private var shortcuts = FormatShortcuts.shared
     @State private var collapsed: Set<URL> = []
     @State private var errorMessage: String?
     @State private var shownPath: URL?
@@ -28,24 +26,22 @@ struct SidebarView: View {
 
     var body: some View {
         Group {
-            if search.isActive { SearchResultsView(search: search) } else { notesList }
+            if search.isOpen && search.isActive { SearchResultsView(search: search) } else { notesList }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                VaultSwitcher(vaults: .shared)
-                Spacer()
+            VStack(spacing: 6) {
+                HStack(spacing: 2) {
+                    VaultSwitcher(vaults: .shared)
+                    Spacer()
+                    headerButtons
+                }
+                if search.isOpen { SearchAllField(search: search) }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
         }
-        .searchable(text: $search.query, placement: .sidebar, prompt: "Search All Notes")
-        .searchFocused($searchFocused)
-        .onChange(of: search.focusRequest) { searchFocused = true }
         .onChange(of: store.notes) { if search.isActive { Task { await search.searchNow() } } }
         .navigationTitle("Notes")
-        .toolbar {
-            if isVisible { sidebarButtons }
-        }
     }
 
     private var notesList: some View {
@@ -91,16 +87,25 @@ struct SidebarView: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var sidebarButtons: some ToolbarContent {
-        ToolbarItemGroup {
+    /// New Folder and New Note, beside the vault name.
+    private var headerButtons: some View {
+        Group {
+            Button {
+                search.toggle()
+            } label: {
+                Label("Search All Notes", systemImage: "magnifyingglass")
+            }
+            .buttonStyle(.chrome(isOn: search.isOpen))
+            .accessibilityIdentifier("searchAllButton")
+            .help("Search All Notes (\(shortcuts[.searchAllNotes].display))")
+
             Button {
                 store.newFolderAndRename()
             } label: {
                 Label("New Folder", systemImage: "folder.badge.plus")
             }
             .accessibilityIdentifier("newFolderButton")
-            .help("New Folder (⇧⌘N)")
+            .help("New Folder (\(shortcuts[.newFolder].display))")
 
             Button {
                 store.newNoteInMainWindow(in: store.currentFolder)
@@ -108,8 +113,10 @@ struct SidebarView: View {
                 Label("New Note", systemImage: "square.and.pencil")
             }
             .accessibilityIdentifier("newNoteButton")
-            .help("New Note (⌘N, or \(hotKey.shortcut.display) from anywhere)")
+            .help("New Note (\(shortcuts[.newNote].display), or \(hotKey.shortcut.display) from anywhere)")
         }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.chrome)
     }
 
     // MARK: Rows
@@ -123,9 +130,11 @@ struct SidebarView: View {
                     Text(note.title)
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(1)
-                    Text(dateFormat.string(from: note.modifiedDate))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if showDates {
+                        Text(dateFormat.string(from: note.modifiedDate))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -144,6 +153,7 @@ struct SidebarView: View {
                 }
             }
             Divider()
+            Button("Show in Finder") { NotePath.showInFinder(note.id) }
             Button("Show Full Path") { shownPath = note.id }
             Button("Copy Full Path") { NotePath.copy(note.id) }
             Divider()
@@ -169,6 +179,8 @@ struct SidebarView: View {
                 store.newNoteInMainWindow(in: folder.id)
             }
             Button("Rename") { store.renamingID = folder.id }
+            Divider()
+            Button("Show in Finder") { NotePath.showInFinder(folder.id) }
             Divider()
             Button("Move to Trash", role: .destructive) { perform { try store.moveToTrash(folder.id) } }
         }
@@ -219,6 +231,39 @@ private struct RenameField: View {
                 if !isFocused { onCommit(name) }
             }
             .onAppear { focused = true }
+    }
+}
+
+/// The search all notes field, under the vault name. × (or Esc, or the
+/// shortcut again) closes it.
+private struct SearchAllField: View {
+    @ObservedObject var search: NoteSearchModel
+    @ObservedObject private var shortcuts = FormatShortcuts.shared
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Search All Notes", text: $search.query)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onExitCommand { search.close() }
+                .accessibilityIdentifier("searchAllField")
+            Button { search.close() } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+            }
+            .buttonStyle(.chrome)
+            .help("Close Search (\(shortcuts[.searchAllNotes].display) or Esc)")
+            .accessibilityLabel("Close Search")
+            .accessibilityIdentifier("closeSearchAll")
+        }
+        .padding(.leading, 8)
+        .background(Capsule().fill(.primary.opacity(0.07)))
+        .overlay(Capsule().strokeBorder(focused ? Color.accentColor.opacity(0.6) : .clear))
+        // Focus once the field is in the window (not while it's being added).
+        .onAppear { DispatchQueue.main.async { focused = true } }
+        .onChange(of: search.focusRequest) { DispatchQueue.main.async { focused = true } }
     }
 }
 

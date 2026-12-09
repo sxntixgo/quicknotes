@@ -23,8 +23,9 @@ struct FormatBarTests {
         }
     }
 
-    @Test func barAndSettingsButtonAreShownByDefault() {
-        #expect(EditorChrome.showFormatBarDefault)
-        #expect(EditorChrome.showSettingsButtonDefault)
+    @Test func barSettingsAndPrintButtonsAreHiddenByDefault() {
+        #expect(!EditorChrome.showFormatBarDefault)
+        #expect(!EditorChrome.showSettingsButtonDefault)
+        #expect(!EditorChrome.showPrintButtonDefault)
     }
 }

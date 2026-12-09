@@ -8,14 +8,22 @@ struct ContentView: View {
     @AppStorage(OutlineSettings.storageKey) private var showOutline = false
     @AppStorage(EditorChrome.showFormatBarKey) private var showFormatBar = EditorChrome.showFormatBarDefault
     @AppStorage(EditorChrome.showSettingsButtonKey) private var showSettingsButton = EditorChrome.showSettingsButtonDefault
+    @AppStorage(EditorChrome.showPrintButtonKey) private var showPrintButton = EditorChrome.showPrintButtonDefault
     @Environment(\.openSettings) private var openSettings
     @ObservedObject private var styles = StyleStore.shared
-    @State private var columns: NavigationSplitViewVisibility = .all
+    @ObservedObject private var shortcuts = FormatShortcuts.shared
+    @AppStorage(SidebarSettings.storageKey) private var showSidebar = true
+
+    private var columns: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { showSidebar ? .all : .detailOnly },
+                set: { showSidebar = $0 != .detailOnly })
+    }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(isVisible: columns != .detailOnly)
+        NavigationSplitView(columnVisibility: columns) {
+            SidebarView()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 400)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
                 if let noteID = store.selectedNoteID {
@@ -44,38 +52,73 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 160, ideal: 200, max: 320)
             }
             .toolbar {
-                ToolbarItem {
-                    Picker("View", selection: $mode) {
-                        ForEach(ViewMode.allCases) { m in
-                            Image(systemName: m.symbol)
-                                .accessibilityLabel(m.title)
-                                .help(m.title)
-                                .tag(m)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .help("Editor, split or rendered preview (⇧⌘E / ⇧⌘S / ⇧⌘P)")
-                }
-                if showSettingsButton {
-                    ToolbarItem {
-                        Button {
-                            openSettings()
-                        } label: {
-                            Label("Settings", systemImage: "gearshape")
-                        }
-                        .accessibilityIdentifier("settingsButton")
-                        .help("Settings (⌘,)")
-                    }
-                }
-                ToolbarItem {
+                // Every toolbar button uses the same plain style (no glass),
+                // like the formatting bar and the sidebar's buttons.
+                ToolbarItem(placement: .navigation) {
                     Button {
-                        showOutline.toggle()
+                        showSidebar.toggle()
                     } label: {
-                        Label("Outline", systemImage: "sidebar.right")
+                        Label(showSidebar ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left")
                     }
-                    .accessibilityIdentifier("toggleOutline")
-                    .help("Show or hide the outline (⇧⌘O)")
+                    .help("Show or hide the sidebar (\(shortcuts[.sidebar].display))")
+                    .buttonStyle(.chrome)
+                    .labelStyle(.iconOnly)
                 }
+                .sharedBackgroundVisibility(.hidden)
+                // The formatting bar, while the editor is showing.
+                if showFormatBar, store.selectedNoteID != nil, mode != .preview {
+                    ToolbarItem {
+                        FormatBar(editor: editor)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+                ToolbarSpacer(.fixed)
+                ToolbarItem {
+                    HStack(spacing: 2) {
+                        ForEach(ViewMode.allCases) { m in
+                            Button { mode = m } label: { Label(m.title, systemImage: m.symbol) }
+                                .buttonStyle(.chrome(isOn: mode == m))
+                                .help("\(m.title) (\(shortcuts[m.shortcut].display))")
+                                .accessibilityIdentifier("viewMode.\(m.rawValue)")
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.fixed)
+                ToolbarItem {
+                    HStack(spacing: 2) {
+                        if showPrintButton {
+                            Button {
+                                NotePrinter.printOpenNote()
+                            } label: {
+                                Label("Print", systemImage: "printer")
+                            }
+                            .disabled(store.selectedNoteID == nil)
+                            .accessibilityIdentifier("printButton")
+                            .help("Print (\(shortcuts[.print].display))")
+                        }
+                        if showSettingsButton {
+                            Button {
+                                openSettings()
+                            } label: {
+                                Label("Settings", systemImage: "gearshape")
+                            }
+                            .accessibilityIdentifier("settingsButton")
+                            .help("Settings (⌘,)")
+                        }
+                        Button {
+                            showOutline.toggle()
+                        } label: {
+                            Label("Outline", systemImage: "sidebar.right")
+                        }
+                        .accessibilityIdentifier("toggleOutline")
+                        .help("Show or hide the outline (\(shortcuts[.outline].display))")
+                    }
+                    .buttonStyle(.chrome)
+                    .labelStyle(.iconOnly)
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
         .frame(minWidth: 760, minHeight: 500)
@@ -95,19 +138,20 @@ enum OutlineSettings {
     static let storageKey = "showOutline"
 }
 
+enum SidebarSettings {
+    static let storageKey = "showSidebar"
+}
+
 private extension ContentView {
     /// The editor is the source of the text, so it doesn't need redrawing
     /// as you type; it's updated when the note changes.
     func editorView(_ noteID: URL) -> some View {
-        VStack(spacing: 0) {
-            if showFormatBar { FormatBar(editor: editor) }
-            MarkdownEditor(
-                text: Binding(get: { store.text }, set: { store.edit($0) }),
-                noteID: noteID,
-                controller: editor
-            )
-            .overlay(alignment: .topTrailing) { FindOverlay(find: editor.find) }
-        }
+        MarkdownEditor(
+            text: Binding(get: { store.text }, set: { store.edit($0) }),
+            noteID: noteID,
+            controller: editor
+        )
+        .overlay(alignment: .topTrailing) { FindOverlay(find: editor.find) }
     }
 
     var preview: some View {

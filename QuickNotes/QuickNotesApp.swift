@@ -55,6 +55,8 @@ private struct NoteCommands: Commands {
     @Environment(\.openSettings) private var openSettings
     @AppStorage(ViewMode.storageKey) private var mode: ViewMode = .edit
     @AppStorage(OutlineSettings.storageKey) private var showOutline = false
+    @AppStorage(SidebarSettings.storageKey) private var showSidebar = true
+    @AppStorage(EditorChrome.showFormatBarKey) private var showFormatBar = EditorChrome.showFormatBarDefault
     @FocusedValue(\.editor) private var editor: EditorController?
     @ObservedObject private var shortcuts = FormatShortcuts.shared
 
@@ -73,13 +75,13 @@ private struct NoteCommands: Commands {
                 store.newNoteInMainWindow(in: store.currentFolder)
                 openWindow(id: MainWindow.id)
             }
-            .keyboardShortcut(AppShortcut.newNote.keyboardShortcut)
+            .keyboardShortcut(shortcuts[.newNote].keyboardShortcut)
 
             Button("New Folder") {
                 openWindow(id: MainWindow.id)
                 NoteStore.shared.newFolderAndRename()
             }
-            .keyboardShortcut(AppShortcut.newFolder.keyboardShortcut)
+            .keyboardShortcut(shortcuts[.newFolder].keyboardShortcut)
         }
 
         CommandGroup(after: .newItem) {
@@ -89,15 +91,8 @@ private struct NoteCommands: Commands {
         }
 
         CommandGroup(replacing: .printItem) {
-            Button("Print…") {
-                let store = NoteStore.shared
-                guard store.selectedNoteID != nil else { return }
-                NotePrinter.print(markdown: store.text, title: store.selectedNote?.title ?? "Note",
-                                  baseURL: store.selectedNoteID?.deletingLastPathComponent(),
-                                  fallbackBaseURL: store.folderURL,
-                                  from: NSApp.keyWindow ?? NSApp.mainWindow)
-            }
-            .keyboardShortcut(AppShortcut.print.keyboardShortcut)
+            Button("Print…") { NotePrinter.printOpenNote() }
+            .keyboardShortcut(shortcuts[.print].keyboardShortcut)
         }
 
         // Our find bar replaces the system Find submenu (and frees ⌘E).
@@ -105,19 +100,19 @@ private struct NoteCommands: Commands {
             Menu("Find") {
                 Button("Search All Notes…") {
                     openWindow(id: MainWindow.id)
-                    NoteSearchModel.shared.focus()
+                    NoteSearchModel.shared.toggle()
                 }
-                .keyboardShortcut(AppShortcut.searchAllNotes.keyboardShortcut)
+                .keyboardShortcut(shortcuts[AppShortcut.searchAllNotes].keyboardShortcut)
                 Divider()
                 Button("Find…") { openFind(replace: false) }
-                    .keyboardShortcut(AppShortcut.find.keyboardShortcut)
+                    .keyboardShortcut(shortcuts[AppShortcut.find].keyboardShortcut)
                 Button("Find and Replace…") { openFind(replace: true) }
-                    .keyboardShortcut(AppShortcut.findAndReplace.keyboardShortcut)
+                    .keyboardShortcut(shortcuts[AppShortcut.findAndReplace].keyboardShortcut)
                 Divider()
                 Button("Find Next") { editor?.find.next() }
-                    .keyboardShortcut(AppShortcut.findNext.keyboardShortcut)
+                    .keyboardShortcut(shortcuts[AppShortcut.findNext].keyboardShortcut)
                 Button("Find Previous") { editor?.find.previous() }
-                    .keyboardShortcut(AppShortcut.findPrevious.keyboardShortcut)
+                    .keyboardShortcut(shortcuts[AppShortcut.findPrevious].keyboardShortcut)
             }
         }
 
@@ -134,14 +129,19 @@ private struct NoteCommands: Commands {
             }
         }
 
-        CommandGroup(before: .sidebar) {
+        // Replaces the system's Show Sidebar item (⌃⌘S) with an editable one.
+        CommandGroup(replacing: .sidebar) {
             ForEach(ViewMode.allCases) { m in
                 Button(m.title) { mode = m }
-                    .keyboardShortcut(m.shortcut.keyboardShortcut)
+                    .keyboardShortcut(shortcuts[m.shortcut].keyboardShortcut)
             }
             Divider()
+            Button(showSidebar ? "Hide Sidebar" : "Show Sidebar") { showSidebar.toggle() }
+                .keyboardShortcut(shortcuts[.sidebar].keyboardShortcut)
             Button(showOutline ? "Hide Outline" : "Show Outline") { showOutline.toggle() }
-                .keyboardShortcut(AppShortcut.outline.keyboardShortcut)
+                .keyboardShortcut(shortcuts[.outline].keyboardShortcut)
+            Button(showFormatBar ? "Hide Formatting Bar" : "Show Formatting Bar") { showFormatBar.toggle() }
+                .keyboardShortcut(shortcuts[.formatBar].keyboardShortcut)
             Divider()
         }
     }

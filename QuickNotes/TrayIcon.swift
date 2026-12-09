@@ -1,6 +1,6 @@
 import AppKit
 
-/// The menu bar ("tray") icon: New Note, Settings…, Quit.
+/// The menu bar ("tray") icon: Show QuickNotes, New Note, Settings…, Quit.
 @MainActor
 final class TrayIcon: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -19,6 +19,7 @@ final class TrayIcon: NSObject {
             button.setAccessibilityTitle("QuickNotes")
             button.toolTip = "QuickNotes"
         }
+        menu.addItem(entry("Show QuickNotes", #selector(showApp)))
         menu.addItem(entry("New Note", #selector(newNote)))
         menu.addItem(entry("Settings…", #selector(openSettings)))
         menu.addItem(entry("Check for Updates…", #selector(checkForUpdates)))
@@ -31,6 +32,14 @@ final class TrayIcon: NSObject {
         let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
         menuItem.target = self
         return menuItem
+    }
+
+    /// Brings QuickNotes to the front (reopening its window) without
+    /// creating a note; the open note gets the keyboard focus.
+    @objc private func showApp() {
+        QNActivateIgnoringOtherApps()
+        MainWindow.open?()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { MainWindow.focusEditor() }
     }
 
     @objc private func newNote() {

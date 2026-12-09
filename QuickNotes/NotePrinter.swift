@@ -19,6 +19,16 @@ final class NotePrinter: NSObject, WKNavigationDelegate {
         printer.webView.loadHTMLString(MarkdownRenderer.document(bodyHTML: body), baseURL: nil)
     }
 
+    /// Prints the note open in the main window (File → Print, toolbar button).
+    static func printOpenNote() {
+        let store = NoteStore.shared
+        guard store.selectedNoteID != nil else { return }
+        print(markdown: store.text, title: store.selectedNote?.title ?? "Note",
+              baseURL: store.selectedNoteID?.deletingLastPathComponent(),
+              fallbackBaseURL: store.folderURL,
+              from: NSApp.keyWindow ?? NSApp.mainWindow)
+    }
+
     private init(title: String, window: NSWindow?) {
         self.title = title
         self.window = window

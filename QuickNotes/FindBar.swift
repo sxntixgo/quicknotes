@@ -122,100 +122,125 @@ final class FindModel: ObservableObject {
     }
 }
 
-/// Find and replace, at the top right of the editor, built from standard
-/// macOS controls: a search field, Previous/Next as one segmented control,
-/// a Match Case toggle and a Done button, as in Safari's and Xcode's find bars.
+/// Find and replace, at the top right of the editor. The find row holds the
+/// field, Match Case, previous/next, the match count and close (×); the
+/// replace row lines up under it with Replace and Replace All. Buttons use
+/// the same style as the toolbar and the formatting bar.
 struct FindBar: View {
     @ObservedObject var find: FindModel
+    @ObservedObject private var shortcuts = FormatShortcuts.shared
+
+    private static let fieldWidth: CGFloat = 220
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
-            GridRow {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
                 Button {
                     find.showsReplace.toggle()
                 } label: {
                     Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
                         .rotationEffect(.degrees(find.showsReplace ? 90 : 0))
                 }
-                .buttonStyle(.borderless)
                 .help(find.showsReplace ? "Hide Replace" : "Show Replace")
                 .accessibilityLabel(find.showsReplace ? "Hide Replace" : "Show Replace")
                 .accessibilityIdentifier("toggleReplace")
 
-                FindSearchField(find: find)
-                    .frame(width: 200)
+                FindTextField(find: find, role: .find)
+                    .frame(width: Self.fieldWidth)
 
-                Toggle(isOn: $find.matchCase) { Text("Aa") }
-                    .toggleStyle(.button)
-                    .help("Match Case")
-                    .accessibilityLabel("Match Case")
-                    .accessibilityIdentifier("matchCase")
+                Button { find.matchCase.toggle() } label: {
+                    Text("Aa").font(.system(size: 13, weight: .medium))
+                }
+                .buttonStyle(.chrome(isOn: find.matchCase))
+                .help("Match Case")
+                .accessibilityLabel("Match Case")
+                .accessibilityIdentifier("matchCase")
 
-                ControlGroup {
-                    Button { find.previous() } label: { Image(systemName: "chevron.left") }
-                        .help("Previous Match (⇧⌘G)")
+                Group {
+                    Button { find.previous() } label: { Image(systemName: "chevron.up") }
+                        .help("Previous Match (\(shortcuts[AppShortcut.findPrevious].display))")
                         .accessibilityLabel("Previous Match")
                         .accessibilityIdentifier("findPrevious")
-                    Button { find.next() } label: { Image(systemName: "chevron.right") }
-                        .help("Next Match (⌘G or Return)")
+                    Button { find.next() } label: { Image(systemName: "chevron.down") }
+                        .help("Next Match (\(shortcuts[AppShortcut.findNext].display) or Return)")
                         .accessibilityLabel("Next Match")
                         .accessibilityIdentifier("findNext")
                 }
                 .disabled(find.matches.isEmpty)
-                .fixedSize()
 
-                Button("Done") { find.close() }
+                FindStatus(find: find)
+                    .frame(minWidth: 64, alignment: .center)
+
+                Spacer(minLength: 0)
+
+                Button { find.close() } label: { Image(systemName: "xmark") }
                     .keyboardShortcut(.cancelAction)
+                    .help("Close (Esc)")
+                    .accessibilityLabel("Close Find")
                     .accessibilityIdentifier("closeFind")
             }
             if find.showsReplace {
-                GridRow {
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    TextField("Replace", text: $find.replacement)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 200)
-                        .onSubmit { find.replaceCurrent() }
-                        .accessibilityIdentifier("replaceField")
+                HStack(spacing: 4) {
+                    Color.clear.frame(width: 28, height: 1)
+                    FindTextField(find: find, role: .replace)
+                        .frame(width: Self.fieldWidth)
                     Button("Replace") { find.replaceCurrent() }
+                        .buttonStyle(.chromeText)
                         .disabled(find.current == nil)
                         .accessibilityIdentifier("replaceOne")
-                        .gridCellColumns(2)
-                    Button("All") { find.replaceAll() }
+                    Button("Replace All") { find.replaceAll() }
+                        .buttonStyle(.chromeText)
                         .disabled(find.matches.isEmpty)
-                        .help("Replace All")
-                        .accessibilityLabel("Replace All")
                         .accessibilityIdentifier("replaceAll")
+                    Spacer(minLength: 0)
                 }
             }
         }
-        .controlSize(.regular)
-        .padding(10)
-        .background(.bar, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        .buttonStyle(.chrome)
+        .fixedSize()
+        .padding(8)
+        .background(.bar, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 }
 
-/// An `NSSearchField` (magnifying glass, clear button, match count inside
-/// the field). Return goes to the next match; Esc closes the find bar.
-private struct FindSearchField: NSViewRepresentable {
-    @ObservedObject var find: FindModel
+/// The find and replace fields: `NSSearchField`s, so both have the same
+/// rounded shape and clear button. Return finds the next match (or
+/// replaces it, in the replace field); Esc closes the find bar.
+private struct FindTextField: NSViewRepresentable {
+    enum Role { case find, replace }
 
-    func makeCoordinator() -> Coordinator { Coordinator(find: find) }
+    @ObservedObject var find: FindModel
+    let role: Role
+
+    func makeCoordinator() -> Coordinator { Coordinator(find: find, role: role) }
 
     func makeNSView(context: Context) -> FocusingSearchField {
         let field = FocusingSearchField()
-        field.placeholderString = "Find"
         field.sendsSearchStringImmediately = true
         field.delegate = context.coordinator
-        field.setAccessibilityIdentifier("findField")
-        (field.cell as? NSSearchFieldCell)?.searchMenuTemplate = nil
+        let cell = field.cell as? NSSearchFieldCell
+        cell?.searchMenuTemplate = nil
+        switch role {
+        case .find:
+            field.placeholderString = "Find"
+            field.setAccessibilityIdentifier("findField")
+        case .replace:
+            field.placeholderString = "Replace"
+            field.setAccessibilityIdentifier("replaceField")
+            cell?.searchButtonCell?.image = NSImage(systemSymbolName: "arrow.2.squarepath",
+                                                    accessibilityDescription: "Replace")
+        }
         return field
     }
 
     func updateNSView(_ field: FocusingSearchField, context: Context) {
         context.coordinator.find = find
-        if field.stringValue != find.query { field.stringValue = find.query }
-        if context.coordinator.focusRequest != find.focusRequest {
+        let value = role == .find ? find.query : find.replacement
+        if field.stringValue != value { field.stringValue = value }
+        if role == .find, context.coordinator.focusRequest != find.focusRequest {
             context.coordinator.focusRequest = find.focusRequest
             field.requestFocus()
         }
@@ -245,26 +270,38 @@ private struct FindSearchField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         var find: FindModel
+        let role: Role
         var focusRequest = -1
 
-        init(find: FindModel) { self.find = find }
+        init(find: FindModel, role: Role) {
+            self.find = find
+            self.role = role
+        }
 
         func controlTextDidChange(_ note: Notification) {
             guard let field = note.object as? NSSearchField else { return }
-            find.query = field.stringValue
+            switch role {
+            case .find: find.query = field.stringValue
+            case .replace: find.replacement = field.stringValue
+            }
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
-            case #selector(NSResponder.insertNewline(_:)): find.next(); return true
-            case #selector(NSResponder.cancelOperation(_:)): find.close(); return true
-            default: return false
+            case #selector(NSResponder.insertNewline(_:)):
+                role == .find ? find.next() : find.replaceCurrent()
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                find.close()
+                return true
+            default:
+                return false
             }
         }
     }
 }
 
-/// The match count ("2 of 3"), shown under the find bar.
+/// The match count ("2 of 3"), in the find row.
 private struct FindStatus: View {
     @ObservedObject var find: FindModel
 
@@ -273,6 +310,7 @@ private struct FindStatus: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .monospacedDigit()
+            .lineLimit(1)
             .accessibilityLabel("Matches")
             .accessibilityValue(find.status)
             .accessibilityIdentifier("findCount")
@@ -285,11 +323,7 @@ struct FindOverlay: View {
 
     var body: some View {
         if find.isVisible {
-            VStack(alignment: .trailing, spacing: 4) {
-                FindBar(find: find)
-                if !find.query.isEmpty { FindStatus(find: find).padding(.trailing, 6) }
-            }
-            .padding(10)
+            FindBar(find: find).padding(10)
         }
     }
 }

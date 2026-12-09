@@ -10,7 +10,7 @@ struct TrayIconTests {
     @Test func menuOffersNewNoteSettingsAndQuitInThatOrder() {
         let tray = TrayIcon(store: NoteStore(folderURL: dir, persistsFolder: false))
         let titles = tray.menu.items.map { $0.isSeparatorItem ? "---" : $0.title }
-        #expect(titles == ["New Note", "Settings…", "Check for Updates…", "---", "Quit QuickNotes"])
+        #expect(titles == ["Show QuickNotes", "New Note", "Settings…", "Check for Updates…", "---", "Quit QuickNotes"])
     }
 
     @Test func everyMenuItemIsWiredToAnAction() {
@@ -19,6 +19,17 @@ struct TrayIconTests {
             let action = try! #require(item.action, "\(item.title) has no action")
             #expect((item.target as AnyObject?)?.responds(to: action) == true, "\(item.title) not wired")
         }
+    }
+
+    @Test func showQuickNotesDoesNotCreateANote() throws {
+        let store = NoteStore(folderURL: dir, persistsFolder: false)
+        let tray = TrayIcon(store: store)
+        let index = try #require(tray.menu.items.firstIndex { $0.title == "Show QuickNotes" })
+
+        tray.menu.performActionForItem(at: index)
+
+        #expect(store.notes.isEmpty)
+        #expect(store.selectedNoteID == nil)
     }
 
     @Test func newNoteCreatesAndSelectsANote() throws {

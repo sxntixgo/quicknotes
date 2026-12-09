@@ -23,8 +23,13 @@ enum UITestSupport {
         UserDefaults.standard.removeObject(forKey: OutlineSettings.storageKey)
         UserDefaults.standard.removeObject(forKey: NoteDateFormat.storageKey)
         UserDefaults.standard.removeObject(forKey: FormatShortcuts.storageKey)
+        UserDefaults.standard.removeObject(forKey: FormatShortcuts.appStorageKey)
+        UserDefaults.standard.removeObject(forKey: NoteDateFormat.showKey)
+        UserDefaults.standard.removeObject(forKey: SidebarSettings.storageKey)
+        UserDefaults.standard.removeObject(forKey: NoteStore.lastOpenKey)
         UserDefaults.standard.removeObject(forKey: EditorChrome.showFormatBarKey)
         UserDefaults.standard.removeObject(forKey: EditorChrome.showSettingsButtonKey)
+        UserDefaults.standard.removeObject(forKey: EditorChrome.showPrintButtonKey)
     }
 
     /// Creates a new temporary notes folder holding every file passed as a

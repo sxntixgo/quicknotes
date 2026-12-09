@@ -8,7 +8,7 @@ Notes are plain `.md` files in a folder, so any other editor can open them.
 
 ## Download
 
-Get `QuickNotes-1.1.dmg` from the
+Get `QuickNotes-1.2.dmg` from the
 [latest release](https://github.com/sxntixgo/quicknotes/releases/latest),
 open it and drag QuickNotes to Applications. Requires **macOS 27.2** or later.
 
@@ -20,29 +20,33 @@ click **Open Anyway**.
 
 - **One main window:** notes and folders on the left, the editor in the
   middle, and an outline of headings on the right (hidden at first;
-  toolbar button or **⇧⌘O**). Click a heading to jump to it.
-- **New notes:** **⌘N** (or the sidebar's pencil) creates a note in the open
+  toolbar button or **⇧⌘O**). Click a heading to jump to it. **⇧⌘D** (or the
+  toolbar's sidebar button) shows or hides the sidebar. QuickNotes reopens the
+  note you last had open in each vault.
+- **New notes:** **⌘N** (or the pencil beside the vault name) creates a note in the open
   note's folder. The global shortcut (default **⇧⌘Y**) does the same from any
   app and brings QuickNotes to the front with the caret in the new note.
-- **Folders:** **⇧⌘N** or the sidebar's folder button makes a folder (a real
+- **Folders:** **⇧⌘N** or the folder button beside the vault name makes a folder (a real
   subfolder, one level deep). Drag notes onto a folder, or right-click a note
-  → **Move to**. Right-click a folder for **New Note in Folder**, **Rename**
-  and **Move to Trash**.
-- **Search all notes:** **⇧⌘L** (or the search field at the top of the
-  sidebar) searches every note's name and text, ignoring case and accents.
-  Results show the matching lines; click one to open the note with that match
-  selected.
+  → **Move to**. Right-click a folder for **New Note in Folder**, **Rename**,
+  **Show in Finder** and **Move to Trash**.
+- **Search all notes:** the magnifying glass beside the vault name, or
+  **⇧⌘L**, opens a search field that looks through every note's name and text,
+  ignoring case and accents. Results show the matching lines; click one to
+  open the note with that match selected. × , Esc or **⇧⌘L** again closes it.
 - **Vaults:** a vault is a root folder of notes; its subfolders are the
   sidebar's folders. Switch vaults from the menu at the top of the sidebar, and
   add, rename or remove them there or in **Settings → General**. Removing a
   vault never deletes files.
-- **Right-click a note** for **Rename**, **Move to**, **Show Full Path**,
-  **Copy Full Path** and **Move to Trash**.
+- **Right-click a note** for **Rename**, **Move to**, **Show in Finder**,
+  **Show Full Path**, **Copy Full Path** and **Move to Trash**.
 - **Editor:** styles headings, bold, italic, strikethrough, code, quotes,
   lists, links and fenced code blocks as you type. Files stay plain text.
-- **Formatting bar** above the editor: headings menu, bold, italic,
+- **Formatting bar** in the toolbar, between the note's name and the view
+  buttons (off at first): headings menu, bold, italic,
   strikethrough, lists, task list, quote, link, image, inline code, code block
-  and table. Hover a button to see its shortcut.
+  and table. Hover a button to see its shortcut. Show or hide it from **View →
+  Show/Hide Formatting Bar** (**⇧⌘B**) or in Settings.
 - **Styles:** fonts and colours for the editor and the preview, plus light or
   dark. Pick one of the built-in styles (Default, Sepia, Midnight, High
   Contrast) in **Settings → Styles**, or click **Duplicate** to make your own.
@@ -76,26 +80,31 @@ click **Open Anyway**.
 
   Each one toggles: apply it again to remove the formatting.
 - **Find and replace:** **⌘F** (find) or **⇧⌘F** (find and replace) opens a
-  bar at the top right of the editor, made of standard macOS controls: a search
-  field, **Aa** (match case), ‹ › for the previous and next match, and
-  **Done**. Return or **⌘G** goes to the next match, **⇧⌘G** to the previous
-  one; **Replace** and **All** replace. Esc closes it.
-- **Print:** **⌘P** prints the note as rendered Markdown.
+  bar at the top right of the editor: the search field, **Aa** (match case),
+  previous and next match, the match count ("2 of 3") and close (×). The
+  replace row sits under it with **Replace** and **Replace All**. Return or
+  **⌘G** goes to the next match, **⇧⌘G** to the previous one; Esc closes it.
+- **Print:** **⌘P** (or the toolbar's printer button, if turned on in
+  Settings) prints the note as rendered Markdown.
 - **Updates:** QuickNotes checks GitHub Releases for a newer version once a
   day (turn it off in **Settings → General**), and from **QuickNotes → Check
   for Updates…**. It only tells you and opens the download page; it never
   installs anything.
-- **Menu bar icon:** New Note, Settings…, Check for Updates… and Quit. Closing the main window
+- **Menu bar icon:** Show QuickNotes (brings the window forward without a new
+  note), New Note, Settings…, Check for Updates… and Quit. Closing the main window
   keeps QuickNotes running in the menu bar.
 - **Saving:** automatic, about 0.75 s after you stop typing, and straight away
   when you switch notes, switch apps or quit.
 
 ## Settings (⌘,)
 
-- **General:** vaults; the date format in the notes list (System,
-  MM/DD/YYYY or DD/MM/YYYY); whether to show the formatting bar and the
-  toolbar's Settings button (gear); automatic update checks.
-- **Shortcuts:** change the global shortcut and every Format shortcut. Click a
+- **General:** vaults; whether the notes list shows dates, and their format
+  (System, MM/DD/YYYY or DD/MM/YYYY); whether to show the formatting bar and the
+  toolbar's Settings (gear) and Print buttons, all off at first; automatic
+  update checks.
+- **Shortcuts:** every shortcut, grouped as File (New Note, New Folder, Print),
+  Find, View (editor, split and preview modes, sidebar, outline, formatting
+  bar) and Format, plus the global shortcut. All can be changed: click a
   shortcut and press the new keys (Esc cancels). Combinations already in use
   are refused. All defaults are ⌘key or ⇧⌘key.
 - **Styles:** choose a style, or duplicate one and change its name, light or

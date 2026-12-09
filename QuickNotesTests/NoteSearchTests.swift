@@ -96,4 +96,17 @@ struct NoteSearchTests {
             folders: [:], openNote: a, openText: "unsaved")
         #expect(sources.map(\.text) == ["unsaved", "other"])
     }
+
+    @MainActor @Test func theSearchFieldTogglesAndClosingClearsIt() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let model = NoteSearchModel(store: NoteStore(folderURL: dir, persistsFolder: false))
+        #expect(!model.isOpen)
+        model.toggle()
+        #expect(model.isOpen)
+        model.query = "word"
+        model.toggle()
+        #expect(!model.isOpen)
+        #expect(model.query == "")
+        #expect(!model.isActive)
+    }
 }

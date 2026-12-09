@@ -14,10 +14,10 @@ struct SettingsView: View {
     }
 }
 
-/// Format menu shortcuts: click one, press a new combination.
+/// Every menu shortcut: click one, press a new combination.
 private struct ShortcutSettingsView: View {
     @ObservedObject private var shortcuts = FormatShortcuts.shared
-    @State private var recording: FormatAction?
+    @State private var recording: ShortcutTarget?
     @State private var monitor: Any?
     @State private var message: String?
 
@@ -27,30 +27,25 @@ private struct ShortcutSettingsView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
             GlobalShortcutRow()
-            Divider()
-            Text("Format menu")
-                .font(.headline)
-            List(FormatAction.allCases) { action in
-                HStack {
-                    Text(action.title)
-                    Spacer()
-                    if shortcuts.isCustomized(action) {
-                        Button {
-                            shortcuts.reset(action)
-                        } label: {
-                            Image(systemName: "arrow.uturn.backward")
+            List {
+                ForEach(AppShortcut.groups, id: \.title) { group in
+                    Section(group.title) {
+                        ForEach(group.shortcuts) { shortcut in
+                            row(.app(shortcut), title: shortcut.title, combo: shortcuts[shortcut],
+                                defaultCombo: shortcut.defaultCombo, isCustomized: shortcuts.isCustomized(shortcut),
+                                id: "shortcut.app.\(shortcut.rawValue)")
                         }
-                        .buttonStyle(.borderless)
-                        .help("Reset to \(action.defaultShortcut.display)")
                     }
-                    Button(recording == action ? "Press keys…" : shortcuts[action].display) {
-                        recording == action ? stop() : start(action)
+                }
+                Section("Format") {
+                    ForEach(FormatAction.allCases) { action in
+                        row(.format(action), title: action.title, combo: shortcuts[action],
+                            defaultCombo: action.defaultShortcut, isCustomized: shortcuts.isCustomized(action),
+                            id: "shortcut.\(action.rawValue)")
                     }
-                    .frame(minWidth: 110)
-                    .accessibilityIdentifier("shortcut.\(action.rawValue)")
                 }
             }
-            .frame(height: 300)
+            .frame(height: 420)
             HStack {
                 if let message {
                     Text(message).font(.caption).foregroundStyle(.red)
@@ -60,20 +55,48 @@ private struct ShortcutSettingsView: View {
             }
         }
         .padding(20)
-        .frame(width: 460)
+        .frame(width: 480)
         .onDisappear { stop() }
     }
 
-    private func start(_ action: FormatAction) {
+    private func row(_ target: ShortcutTarget, title: String, combo: KeyCombo, defaultCombo: KeyCombo,
+                     isCustomized: Bool, id: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if isCustomized {
+                Button {
+                    switch target {
+                    case .format(let action): shortcuts.reset(action)
+                    case .app(let shortcut): shortcuts.reset(shortcut)
+                    }
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                }
+                .buttonStyle(.borderless)
+                .help("Reset to \(defaultCombo.display)")
+            }
+            Button(recording == target ? "Press keys…" : combo.display) {
+                recording == target ? stop() : start(target)
+            }
+            .frame(minWidth: 110)
+            .accessibilityIdentifier(id)
+        }
+    }
+
+    private func start(_ target: ShortcutTarget) {
         stop()
-        recording = action
+        recording = target
         message = nil
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Esc
                 stop()
             } else if let combo = KeyCombo(event: event) {
                 do {
-                    try shortcuts.set(combo, for: action)
+                    switch target {
+                    case .format(let action): try shortcuts.set(combo, for: action)
+                    case .app(let shortcut): try shortcuts.set(combo, for: shortcut)
+                    }
                     stop()
                 } catch {
                     message = error.localizedDescription
@@ -95,8 +118,10 @@ private struct ShortcutSettingsView: View {
 private struct GeneralSettingsView: View {
     @EnvironmentObject var store: NoteStore
     @AppStorage(NoteDateFormat.storageKey) private var dateFormat: NoteDateFormat = .system
+    @AppStorage(NoteDateFormat.showKey) private var showDates = true
     @AppStorage(EditorChrome.showFormatBarKey) private var showFormatBar = EditorChrome.showFormatBarDefault
     @AppStorage(EditorChrome.showSettingsButtonKey) private var showSettingsButton = EditorChrome.showSettingsButtonDefault
+    @AppStorage(EditorChrome.showPrintButtonKey) private var showPrintButton = EditorChrome.showPrintButtonDefault
     @AppStorage(UpdateChecker.automaticKey) private var checkForUpdates = true
 
     var body: some View {
@@ -105,17 +130,22 @@ private struct GeneralSettingsView: View {
 
             Divider().padding(.vertical, 8)
 
-            Picker("Dates in the notes list", selection: $dateFormat) {
+            Toggle("Show dates in the notes list", isOn: $showDates)
+                .accessibilityIdentifier("showDatesToggle")
+            Picker("Date format", selection: $dateFormat) {
                 ForEach(NoteDateFormat.allCases) { Text($0.title).tag($0) }
             }
+            .disabled(!showDates)
             .accessibilityIdentifier("dateFormatPicker")
 
             Divider().padding(.vertical, 8)
 
-            Toggle("Show formatting bar above the editor", isOn: $showFormatBar)
+            Toggle("Show formatting bar in the toolbar", isOn: $showFormatBar)
                 .accessibilityIdentifier("showFormatBarToggle")
             Toggle("Show Settings button in the toolbar", isOn: $showSettingsButton)
                 .accessibilityIdentifier("showSettingsButtonToggle")
+            Toggle("Show Print button in the toolbar", isOn: $showPrintButton)
+                .accessibilityIdentifier("showPrintButtonToggle")
 
             Divider().padding(.vertical, 8)
 

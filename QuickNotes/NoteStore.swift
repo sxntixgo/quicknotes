@@ -13,8 +13,8 @@ final class NoteStore: ObservableObject {
     /// Shared instance so the main window, Settings and AppDelegate (global
     /// shortcut) all read/write the same notes and the same open note.
     static let shared = UITestSupport.isActive
-        ? NoteStore(folderURL: UITestSupport.makeSeededNotesFolder(), persistsFolder: false)
-        : NoteStore(folderURL: defaultFolder, persistsFolder: false)
+        ? NoteStore(folderURL: UITestSupport.makeSeededNotesFolder(), persistsFolder: false, remembersOpenNote: .standard)
+        : NoteStore(folderURL: defaultFolder, persistsFolder: false, remembersOpenNote: .standard)
 
     /// The built-in vault's folder: Documents/QuickNotes (inside the app's
     /// sandbox container). `VaultStore` switches to other folders.
@@ -36,13 +36,16 @@ final class NoteStore: ObservableObject {
         didSet {
             if persistsFolder { UserDefaults.standard.set(folderURL.path, forKey: Self.defaultsKey) }
             refresh()
+            reopenLastNote()
         }
     }
 
     /// The note shown in the main window's editor.
     @Published var selectedNoteID: URL? {
         didSet {
-            guard selectedNoteID != oldValue, !isRetargeting else { return }
+            guard selectedNoteID != oldValue else { return }
+            rememberOpenNote()
+            guard !isRetargeting else { return }
             openSelectedNote()
         }
     }
@@ -56,7 +59,10 @@ final class NoteStore: ObservableObject {
     }
 
     private static let defaultsKey = "notesFolderPath"
+    /// Last open note per notes folder: [folder path: note path].
+    static let lastOpenKey = "lastOpenNotes"
     private let persistsFolder: Bool
+    private let openNoteDefaults: UserDefaults?
     private static let saveDelay: Duration = .milliseconds(750)
 
     /// File the current `text` belongs to (lags `selectedNoteID` while switching).
@@ -69,8 +75,11 @@ final class NoteStore: ObservableObject {
     /// - Parameters:
     ///   - folderURL: notes folder to use instead of the saved/default one.
     ///   - persistsFolder: whether changing `folderURL` is remembered.
-    init(folderURL override: URL? = nil, persistsFolder: Bool = true) {
+    ///   - remembersOpenNote: where to remember each folder's open note, so
+    ///     it opens again next time (nil: don't).
+    init(folderURL override: URL? = nil, persistsFolder: Bool = true, remembersOpenNote: UserDefaults? = nil) {
         self.persistsFolder = persistsFolder
+        self.openNoteDefaults = remembersOpenNote
         if let override {
             folderURL = override
         } else if let saved = UserDefaults.standard.string(forKey: Self.defaultsKey) {
@@ -81,6 +90,25 @@ final class NoteStore: ObservableObject {
         }
         try? FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         refresh()
+        reopenLastNote()
+    }
+
+    /// Saves the open note as the folder's last one (an empty selection
+    /// keeps the previous one, e.g. while switching vaults).
+    private func rememberOpenNote() {
+        guard let defaults = openNoteDefaults, let note = selectedNoteID else { return }
+        var saved = defaults.dictionary(forKey: Self.lastOpenKey) as? [String: String] ?? [:]
+        saved[folderURL.standardizedFileURL.path] = note.standardizedFileURL.path
+        defaults.set(saved, forKey: Self.lastOpenKey)
+    }
+
+    /// Opens the folder's last open note, if nothing is open and it still exists.
+    private func reopenLastNote() {
+        guard selectedNoteID == nil, let defaults = openNoteDefaults,
+              let path = (defaults.dictionary(forKey: Self.lastOpenKey) as? [String: String])?[folderURL.standardizedFileURL.path],
+              let note = notes.first(where: { $0.id.standardizedFileURL.path == path })
+        else { return }
+        selectedNoteID = note.id
     }
 
     func refresh() {

@@ -17,6 +17,56 @@ struct NoteStoreTests {
         (try? String(contentsOf: url, encoding: .utf8)) ?? "<missing>"
     }
 
+    // MARK: Last open note
+
+    private func rememberingStore(_ folder: URL, _ defaults: UserDefaults) -> NoteStore {
+        NoteStore(folderURL: folder, persistsFolder: false, remembersOpenNote: defaults)
+    }
+
+    @Test func theLastOpenNoteOpensAgain() throws {
+        let defaults = try #require(UserDefaults(suiteName: "NoteStoreTests-\(UUID())"))
+        let first = rememberingStore(dir, defaults)
+        let a = first.createNote(), b = first.createNote()
+        first.selectedNoteID = a.id
+        first.selectedNoteID = b.id
+
+        let next = rememberingStore(dir, defaults)
+        #expect(next.selectedNoteID == b.id)
+    }
+
+    @Test func eachFolderReopensItsOwnNoteAndEmptySelectionsAreIgnored() throws {
+        let defaults = try #require(UserDefaults(suiteName: "NoteStoreTests-\(UUID())"))
+        let other = dir.appendingPathComponent("other-vault")
+        let s = rememberingStore(dir, defaults)
+        let a = s.createNote()
+        s.selectedNoteID = a.id
+
+        s.selectedNoteID = nil // as when switching vaults
+        s.folderURL = other
+        let b = s.createNote()
+        s.selectedNoteID = b.id
+
+        s.selectedNoteID = nil
+        s.folderURL = dir
+        #expect(s.selectedNoteID == a.id)
+    }
+
+    @Test func aDeletedLastNoteIsNotReopened() throws {
+        let defaults = try #require(UserDefaults(suiteName: "NoteStoreTests-\(UUID())"))
+        let s = rememberingStore(dir, defaults)
+        let a = s.createNote()
+        s.selectedNoteID = a.id
+        try FileManager.default.removeItem(at: a.id)
+
+        #expect(rememberingStore(dir, defaults).selectedNoteID == nil)
+    }
+
+    @Test func storesDontRememberUnlessAsked() {
+        let a = store.createNote()
+        store.selectedNoteID = a.id
+        #expect(NoteStore(folderURL: dir, persistsFolder: false).selectedNoteID == nil)
+    }
+
     @Test func newNoteIsCreatedEmptyAndSelected() throws {
         store.newNoteInMainWindow()
         let id = try #require(store.selectedNoteID)

@@ -11,6 +11,8 @@ final class NoteSearchModel: ObservableObject {
     @Published var query = "" { didSet { if query != oldValue { schedule() } } }
     @Published private(set) var results: [NoteSearch.Result] = []
     @Published private(set) var isSearching = false
+    /// Whether the search field is showing (magnifying glass button, ⇧⌘L).
+    @Published private(set) var isOpen = false
     /// Bumped to move the keyboard focus to the search field.
     @Published private(set) var focusRequest = 0
 
@@ -21,7 +23,19 @@ final class NoteSearchModel: ObservableObject {
 
     init(store: NoteStore) { self.store = store }
 
-    func focus() { focusRequest += 1 }
+    func open() {
+        isOpen = true
+        focusRequest += 1
+    }
+
+    /// Hides the field and its results, back to the notes list.
+    func close() {
+        isOpen = false
+        query = ""
+    }
+
+    /// The button and the shortcut both open and close the field.
+    func toggle() { isOpen ? close() : open() }
 
     /// Runs the search now (tests, and after the notes change).
     func searchNow() async {

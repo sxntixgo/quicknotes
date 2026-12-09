@@ -4,8 +4,11 @@ import SwiftUI
 enum EditorChrome {
     static let showFormatBarKey = "showFormatBar"
     static let showSettingsButtonKey = "showSettingsButton"
-    static let showFormatBarDefault = true
-    static let showSettingsButtonDefault = true
+    static let showPrintButtonKey = "showPrintButton"
+    // Off until turned on in Settings → General (or View → Show Formatting Bar).
+    static let showFormatBarDefault = false
+    static let showSettingsButtonDefault = false
+    static let showPrintButtonDefault = false
 }
 
 /// One control in the formatting bar.
@@ -67,7 +70,8 @@ enum FormatBarItem: Hashable {
     }
 }
 
-/// Buttons for the Format menu's actions, above the editor.
+/// Buttons for the Format menu's actions, in the toolbar between the note's
+/// name and the view buttons.
 struct FormatBar: View {
     let editor: EditorController
     @ObservedObject private var shortcuts = FormatShortcuts.shared
@@ -77,13 +81,9 @@ struct FormatBar: View {
             ForEach(Array(FormatBarItem.all.enumerated()), id: \.offset) { _, item in
                 control(item)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .buttonStyle(.borderless)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
+        .buttonStyle(.chrome)
+        .labelStyle(.iconOnly)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("formatBar")
     }
@@ -92,7 +92,7 @@ struct FormatBar: View {
     private func control(_ item: FormatBarItem) -> some View {
         switch item {
         case .divider:
-            Divider().frame(height: 16).padding(.horizontal, 4)
+            Divider().frame(height: 18).padding(.horizontal, 5)
         case .headings:
             Menu {
                 ForEach(FormatBarItem.headingActions) { action in
@@ -100,10 +100,14 @@ struct FormatBar: View {
                         .accessibilityIdentifier("formatBar.\(action.rawValue)")
                 }
             } label: {
-                Image(systemName: item.symbol)
+                HStack(spacing: 2) {
+                    Image(systemName: item.symbol)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                }
+                .padding(.horizontal, 6)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.visible)
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
             .fixedSize()
             .help(item.help(shortcuts))
             .accessibilityLabel("Heading")
@@ -111,8 +115,6 @@ struct FormatBar: View {
         case .button(let action):
             Button { editor.perform(action) } label: {
                 Image(systemName: item.symbol)
-                    .frame(width: 24, height: 22)
-                    .contentShape(Rectangle())
             }
             .help(item.help(shortcuts))
             .accessibilityLabel(action.title.replacingOccurrences(of: "…", with: ""))

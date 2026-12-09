@@ -11,6 +11,54 @@ struct FormatShortcutsTests {
         #expect(s[.heading1] == KeyCombo("1", [.command]))
     }
 
+    // MARK: App shortcuts
+
+    @Test func appShortcutCanBeChangedAndIsRemembered() throws {
+        try FormatShortcuts(defaults: defaults).set(KeyCombo("j", [.command, .shift]), for: AppShortcut.sidebar)
+        let reloaded = FormatShortcuts(defaults: defaults)
+        #expect(reloaded[AppShortcut.sidebar] == KeyCombo("j", [.command, .shift]))
+        #expect(reloaded.isCustomized(AppShortcut.sidebar))
+        #expect(reloaded.usage(of: KeyCombo("j", [.command, .shift])) == "Show or Hide Sidebar")
+        #expect(reloaded.usage(of: KeyCombo("d", [.command, .shift])) == nil, "the old combo is free")
+    }
+
+    @Test func appShortcutCantTakeAFormatOrAnotherAppShortcut() {
+        let s = FormatShortcuts(defaults: defaults)
+        #expect(throws: ShortcutConflict(combo: KeyCombo("b", [.command]), usedBy: "Bold")) {
+            try s.set(KeyCombo("b", [.command]), for: AppShortcut.newNote)
+        }
+        #expect(throws: ShortcutConflict(combo: KeyCombo("f", [.command]), usedBy: "Find")) {
+            try s.set(KeyCombo("f", [.command]), for: AppShortcut.newNote)
+        }
+        #expect(throws: ShortcutConflict(combo: KeyCombo("q", [.command]), usedBy: "Quit")) {
+            try s.set(KeyCombo("q", [.command]), for: AppShortcut.newNote)
+        }
+    }
+
+    @Test func formatShortcutCantTakeAChangedAppShortcut() throws {
+        let s = FormatShortcuts(defaults: defaults)
+        try s.set(KeyCombo("j", [.command]), for: AppShortcut.outline)
+        #expect(throws: ShortcutConflict(combo: KeyCombo("j", [.command]), usedBy: "Show or Hide Outline")) {
+            try s.set(KeyCombo("j", [.command]), for: .bold)
+        }
+    }
+
+    @Test func resettingAnAppShortcutRestoresItsDefault() throws {
+        let s = FormatShortcuts(defaults: defaults)
+        try s.set(KeyCombo("j", [.command]), for: AppShortcut.find)
+        s.reset(AppShortcut.find)
+        #expect(s[AppShortcut.find] == KeyCombo("f", [.command]))
+        try s.set(KeyCombo("j", [.command]), for: AppShortcut.print)
+        s.resetAll()
+        #expect(!s.isCustomized(AppShortcut.print))
+    }
+
+    @Test func everyAppShortcutIsInExactlyOneSettingsGroup() {
+        let grouped = AppShortcut.groups.flatMap(\.shortcuts)
+        #expect(Set(grouped) == Set(AppShortcut.allCases))
+        #expect(grouped.count == AppShortcut.allCases.count)
+    }
+
     @Test func customShortcutIsUsedAndRemembered() throws {
         try FormatShortcuts(defaults: defaults).set(KeyCombo("j", [.command]), for: .bold)
         let reloaded = FormatShortcuts(defaults: defaults)
@@ -58,7 +106,7 @@ struct FormatShortcutsTests {
 
     @Test(arguments: AppShortcut.allCases)
     func appShortcutUsesOnlyCommandOrCommandShift(_ shortcut: AppShortcut) {
-        #expect(Self.allowed.contains(shortcut.combo.modifiers), "\(shortcut.title): \(shortcut.combo.display)")
+        #expect(Self.allowed.contains(shortcut.defaultCombo.modifiers), "\(shortcut.title): \(shortcut.defaultCombo.display)")
     }
 
     @Test func globalNewNoteDefaultIsCommandShiftY() {
@@ -68,7 +116,7 @@ struct FormatShortcutsTests {
 
     @Test func noTwoDefaultsShareAShortcut() {
         let all = FormatAction.allCases.map(\.defaultShortcut)
-            + AppShortcut.allCases.map(\.combo)
+            + AppShortcut.allCases.map(\.defaultCombo)
             + [Shortcut.default.keyCombo]
         #expect(Set(all).count == all.count)
     }
@@ -76,7 +124,7 @@ struct FormatShortcutsTests {
     @Test func viewModeDefaultsAvoidTheScreenshotShortcuts() {
         // ⇧⌘3, ⇧⌘4 and ⇧⌘5 are taken by macOS screenshots.
         let screenshots = ["3", "4", "5"].map { KeyCombo($0, [.command, .shift]) }
-        let all = FormatAction.allCases.map(\.defaultShortcut) + AppShortcut.allCases.map(\.combo)
+        let all = FormatAction.allCases.map(\.defaultShortcut) + AppShortcut.allCases.map(\.defaultCombo)
         #expect(Set(all).isDisjoint(with: screenshots))
     }
 

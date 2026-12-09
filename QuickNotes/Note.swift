@@ -19,6 +19,8 @@ enum NoteDateFormat: String, CaseIterable, Identifiable {
     case system, monthFirst, dayFirst
 
     static let storageKey = "noteDateFormat"
+    /// Whether the notes list shows dates at all.
+    static let showKey = "showNoteDates"
     var id: String { rawValue }
 
     var title: String {
