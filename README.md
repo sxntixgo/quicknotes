@@ -8,7 +8,7 @@ Notes are plain `.md` files in a folder, so any other editor can open them.
 
 ## Download
 
-Get `QuickNotes-1.0.dmg` from the
+Get `QuickNotes-1.1.dmg` from the
 [latest release](https://github.com/sxntixgo/quicknotes/releases/latest),
 open it and drag QuickNotes to Applications. Requires **macOS 27.2** or later.
 
@@ -84,8 +84,7 @@ click **Open Anyway**.
 - **Updates:** QuickNotes checks GitHub Releases for a newer version once a
   day (turn it off in **Settings → General**), and from **QuickNotes → Check
   for Updates…**. It only tells you and opens the download page; it never
-  installs anything. While the repository is private the check can't reach the
-  releases and reports an error.
+  installs anything.
 - **Menu bar icon:** New Note, Settings…, Check for Updates… and Quit. Closing the main window
   keeps QuickNotes running in the menu bar.
 - **Saving:** automatic, about 0.75 s after you stop typing, and straight away
