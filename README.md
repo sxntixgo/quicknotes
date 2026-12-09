@@ -14,7 +14,12 @@ open it and drag QuickNotes to Applications. Requires **macOS 27.2** or later.
 
 The app isn't notarized (it has no Developer ID signature). The first time you
 open it, macOS blocks it: go to **System Settings → Privacy & Security** and
-click **Open Anyway**.
+click **Open Anyway**. Or, after copying it to Applications, clear the
+quarantine flag in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/QuickNotes.app
+```
 
 ## Features
 
