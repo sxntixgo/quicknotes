@@ -27,14 +27,14 @@ struct EditorStylerTests {
     Last paragraph ~~gone~~.
     """
 
-    struct Edit: CustomTestStringConvertible, Sendable {
+    nonisolated struct Edit: CustomTestStringConvertible, Sendable {
         let name: String
         let find: String   // first occurrence is replaced
         let with: String
         var testDescription: String { name }
     }
 
-    static let edits: [Edit] = [
+    nonisolated static let edits: [Edit] = [
         Edit(name: "type a letter in a paragraph", find: "Some", with: "Somex"),
         Edit(name: "make text italic", find: "Last paragraph", with: "Last *paragraph*"),
         Edit(name: "break bold", find: "**bold**", with: "**bold*"),

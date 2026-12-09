@@ -10,7 +10,7 @@ struct TrayIconTests {
     @Test func menuOffersNewNoteSettingsAndQuitInThatOrder() {
         let tray = TrayIcon(store: NoteStore(folderURL: dir, persistsFolder: false))
         let titles = tray.menu.items.map { $0.isSeparatorItem ? "---" : $0.title }
-        #expect(titles == ["New Note", "Settings…", "---", "Quit QuickNotes"])
+        #expect(titles == ["New Note", "Settings…", "Check for Updates…", "---", "Quit QuickNotes"])
     }
 
     @Test func everyMenuItemIsWiredToAnAction() {

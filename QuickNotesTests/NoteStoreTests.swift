@@ -63,7 +63,13 @@ struct NoteStoreTests {
         store.newNoteInMainWindow()
         let id = try #require(store.selectedNoteID)
         store.edit("hello")
-        try await Task.sleep(for: .seconds(1.2))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(read(id) == "", "saved before typing paused")
+        // The save is due after 0.75 s; allow for a busy test machine.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while read(id) != "hello", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
         #expect(read(id) == "hello")
     }
 

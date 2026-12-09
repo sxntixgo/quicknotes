@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         trayIcon = TrayIcon()
+        if !UITestSupport.isActive { UpdateChecker.shared.checkAutomatically() }
 
         // With a menu bar extra present, SwiftUI doesn't reliably present the
         // main window at launch, so open it explicitly if it's not up.

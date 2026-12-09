@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Hooks for the end-to-end UI tests. Active only when the app is launched
 /// with `-uiTesting`; then it starts on a fresh, empty notes folder (never
@@ -12,10 +12,19 @@ enum UITestSupport {
     /// test starts from the defaults.
     static func resetSavedUIState() {
         guard isActive else { return }
+        // `-uiTestingClipboardImage <base64 PNG>`: start with that image on the clipboard.
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-uiTestingClipboardImage"), i + 1 < args.count,
+           let png = Data(base64Encoded: args[i + 1]) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setData(png, forType: .png)
+        }
         UserDefaults.standard.removeObject(forKey: ViewMode.storageKey)
         UserDefaults.standard.removeObject(forKey: OutlineSettings.storageKey)
         UserDefaults.standard.removeObject(forKey: NoteDateFormat.storageKey)
         UserDefaults.standard.removeObject(forKey: FormatShortcuts.storageKey)
+        UserDefaults.standard.removeObject(forKey: EditorChrome.showFormatBarKey)
+        UserDefaults.standard.removeObject(forKey: EditorChrome.showSettingsButtonKey)
     }
 
     /// Creates a new temporary notes folder holding every file passed as a

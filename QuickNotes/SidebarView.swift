@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SidebarView: View {
     @EnvironmentObject var store: NoteStore
+    @ObservedObject private var search = NoteSearchModel.shared
+    @FocusState private var searchFocused: Bool
     @ObservedObject private var hotKey = HotKeySettings.shared
     @AppStorage(NoteDateFormat.storageKey) private var dateFormat: NoteDateFormat = .system
     /// False while the sidebar is collapsed: its toolbar buttons go too
@@ -25,6 +27,28 @@ struct SidebarView: View {
     }
 
     var body: some View {
+        Group {
+            if search.isActive { SearchResultsView(search: search) } else { notesList }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                VaultSwitcher(vaults: .shared)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+        }
+        .searchable(text: $search.query, placement: .sidebar, prompt: "Search All Notes")
+        .searchFocused($searchFocused)
+        .onChange(of: search.focusRequest) { searchFocused = true }
+        .onChange(of: store.notes) { if search.isActive { Task { await search.searchNow() } } }
+        .navigationTitle("Notes")
+        .toolbar {
+            if isVisible { sidebarButtons }
+        }
+    }
+
+    private var notesList: some View {
         List(selection: selection) {
             ForEach(store.folders) { folder in
                 DisclosureGroup(isExpanded: expanded(folder.id)) {
@@ -37,10 +61,6 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .accessibilityIdentifier("notesList")
-        .navigationTitle("Notes")
-        .toolbar {
-            if isVisible { sidebarButtons }
-        }
         .overlay {
             if store.notes.isEmpty && store.folders.isEmpty {
                 VStack(spacing: 6) {
@@ -199,5 +219,70 @@ private struct RenameField: View {
                 if !isFocused { onCommit(name) }
             }
             .onAppear { focused = true }
+    }
+}
+
+/// Global search results: each note with its matching lines. Clicking a
+/// line opens the note with that match selected.
+private struct SearchResultsView: View {
+    @ObservedObject var search: NoteSearchModel
+
+    var body: some View {
+        List {
+            ForEach(search.results) { result in
+                VStack(alignment: .leading, spacing: 3) {
+                    Button { search.open(result.id, selecting: result.snippets.first?.range) } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(highlighted(result.title))
+                                .font(.system(size: 13, weight: .medium))
+                                .lineLimit(1)
+                            Text(subtitle(result))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("searchResult.\(result.title)")
+                    ForEach(result.snippets, id: \.range.location) { snippet in
+                        Button { search.open(result.id, selecting: snippet.range) } label: {
+                            Text(highlighted(snippet.line))
+                                .font(.caption)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("searchSnippet")
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 2)
+            }
+        }
+        .listStyle(.sidebar)
+        .accessibilityIdentifier("searchResults")
+        .overlay {
+            if search.results.isEmpty && !search.isSearching {
+                Text("No Results").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func subtitle(_ r: NoteSearch.Result) -> String {
+        let count = r.matchCount == 0 ? "name matches" : r.matchCount == 1 ? "1 match" : "\(r.matchCount) matches"
+        return [r.folder, count].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// `text` with the search term in bold.
+    private func highlighted(_ text: String) -> AttributedString {
+        var s = AttributedString(text)
+        let q = search.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var from = s.startIndex
+        while !q.isEmpty, let r = s[from...].range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) {
+            s[r].inlinePresentationIntent = .stronglyEmphasized
+            s[r].foregroundColor = .accentColor
+            from = r.upperBound
+        }
+        return s
     }
 }

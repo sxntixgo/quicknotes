@@ -8,6 +8,8 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             ShortcutSettingsView()
                 .tabItem { Label("Shortcuts", systemImage: "keyboard") }
+            StyleSettingsView(styles: .shared)
+                .tabItem { Label("Styles", systemImage: "paintpalette") }
         }
     }
 }
@@ -93,31 +95,13 @@ private struct ShortcutSettingsView: View {
 private struct GeneralSettingsView: View {
     @EnvironmentObject var store: NoteStore
     @AppStorage(NoteDateFormat.storageKey) private var dateFormat: NoteDateFormat = .system
+    @AppStorage(EditorChrome.showFormatBarKey) private var showFormatBar = EditorChrome.showFormatBarDefault
+    @AppStorage(EditorChrome.showSettingsButtonKey) private var showSettingsButton = EditorChrome.showSettingsButtonDefault
+    @AppStorage(UpdateChecker.automaticKey) private var checkForUpdates = true
 
     var body: some View {
         Form {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Notes folder")
-                    .font(.headline)
-                HStack {
-                    Text(store.folderURL.path)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Choose Folder…") {
-                        let panel = NSOpenPanel()
-                        panel.canChooseDirectories = true
-                        panel.canChooseFiles = false
-                        panel.allowsMultipleSelection = false
-                        panel.directoryURL = store.folderURL
-                        if panel.runModal() == .OK, let url = panel.url {
-                            store.flushPendingSave()
-                            store.folderURL = url
-                        }
-                    }
-                }
-            }
+            VaultSettings(vaults: .shared)
 
             Divider().padding(.vertical, 8)
 
@@ -125,9 +109,24 @@ private struct GeneralSettingsView: View {
                 ForEach(NoteDateFormat.allCases) { Text($0.title).tag($0) }
             }
             .accessibilityIdentifier("dateFormatPicker")
+
+            Divider().padding(.vertical, 8)
+
+            Toggle("Show formatting bar above the editor", isOn: $showFormatBar)
+                .accessibilityIdentifier("showFormatBarToggle")
+            Toggle("Show Settings button in the toolbar", isOn: $showSettingsButton)
+                .accessibilityIdentifier("showSettingsButtonToggle")
+
+            Divider().padding(.vertical, 8)
+
+            HStack {
+                Toggle("Check for updates automatically", isOn: $checkForUpdates)
+                Spacer()
+                Button("Check Now") { UpdateChecker.shared.checkNow() }
+            }
         }
         .padding(20)
-        .frame(width: 460)
+        .frame(width: 520)
     }
 }
 

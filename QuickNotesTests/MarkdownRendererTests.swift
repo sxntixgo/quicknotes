@@ -197,6 +197,27 @@ struct MarkdownRendererTests {
         #expect(html("![a](\(file.absoluteString))").contains(#"src="\#(src)""#))
     }
 
+    /// Notes in folders link images relative to themselves; links written
+    /// relative to the notes folder keep working.
+    @Test func relativeImageTriesTheNotesFolderThenTheFallback() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sub = root.appendingPathComponent("Work")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inSub = sub.appendingPathComponent("a.png"), inRoot = root.appendingPathComponent("b.png")
+        let both = (sub.appendingPathComponent("c.png"), root.appendingPathComponent("c.png"))
+        for f in [inSub, inRoot, both.0, both.1] { try Data([0x89]).write(to: f) }
+        let render = { (md: String) in MarkdownRenderer.html(from: md, baseURL: sub, fallbackBaseURL: root) }
+        let subURL = try #require(AssetURL.url(for: inSub)).absoluteString
+        let rootURL = try #require(AssetURL.url(for: inRoot)).absoluteString
+        let bothURL = try #require(AssetURL.url(for: both.0)).absoluteString
+
+        #expect(render("![a](a.png)").contains(#"src="\#(subURL)""#))
+        #expect(render("![b](b.png)").contains(#"src="\#(rootURL)""#))
+        #expect(render("![c](c.png)").contains(#"src="\#(bothURL)""#), "the note's folder wins")
+        #expect(render("![d](d.png)") == #"<p><img src="d.png" alt="d"></p>"#)
+    }
+
     @Test func dataImageIsKeptAsIs() {
         #expect(html("![d](data:image/png;base64,AAAA)") == #"<p><img src="data:image/png;base64,AAAA" alt="d"></p>"#)
     }

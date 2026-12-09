@@ -234,6 +234,24 @@ final class QuickNotesUITests: XCTestCase {
         XCTAssertTrue(preview.images["Tiny dot"].waitForExistence(timeout: 5), "image not rendered")
     }
 
+    func testPastingAnImageSavesItAndShowsItInThePreview() {
+        // macOS doesn't let a synthesized ⌘V read another app's clipboard, so
+        // QuickNotes puts the image on the clipboard itself at launch.
+        app.launchArguments += ["-uiTestingClipboardImage", Self.tinyPNG]
+        launch(seeding: ["pic.md": seedNote("Before\n")])
+        openNote("pic")
+
+        editor.click()
+        editor.typeKey(.downArrow, modifierFlags: .command)
+        editor.typeKey("v", modifierFlags: .command)
+
+        let pasted = NSPredicate { _, _ in self.editorText.contains("![image](pasted-image-") }
+        wait(for: [expectation(for: pasted, evaluatedWith: nil)], timeout: 5)
+        XCTAssertTrue(editorText.hasPrefix("Before\n"), "pasted over the text: \(editorText)")
+        showPreviewOnly()
+        XCTAssertTrue(preview.images["image"].waitForExistence(timeout: 5), "pasted image not rendered")
+    }
+
     func testPreviewRendersCodeBlocksWithTheirLanguage() {
         launch(seeding: ["code.md": seedNote("""
         ```swift
@@ -431,6 +449,65 @@ final class QuickNotesUITests: XCTestCase {
         XCTAssertNotEqual(newNote.screenshot().pngRepresentation, editorMode.screenshot().pngRepresentation)
     }
 
+    // MARK: Search all notes
+
+    func testSearchAllNotesFindsTextAndOpensTheNoteAtTheMatch() {
+        launch(seeding: [
+            "alpha.md": seedNote("nothing here"),
+            "beta.md": seedNote("first line\nthe Needle is here"),
+            "needles and pins.md": seedNote("title only"),
+        ])
+        openNote("alpha")
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeText("needle")
+
+        let snippet = app.buttons["searchSnippet"].firstMatch
+        XCTAssertTrue(snippet.waitForExistence(timeout: 5), "content match not listed")
+        XCTAssertTrue(app.buttons["searchResult.needles and pins"].exists, "file-name match not listed")
+        XCTAssertFalse(app.buttons["searchResult.alpha"].exists)
+
+        snippet.click()
+        let opened = NSPredicate { _, _ in self.editorText.contains("the Needle is here") }
+        wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 5)
+    }
+
+    // MARK: Formatting bar and Settings button
+
+    func testFormatBarButtonsFormatTheSelection() {
+        launch(seeding: ["f.md": seedNote("Hello")])
+        openNote("f")
+        editor.click()
+        editor.typeKey("a", modifierFlags: .command)
+        app.buttons["formatBar.bold"].click()
+        XCTAssertEqual(editorText, "**Hello**")
+        app.buttons["formatBar.italic"].click()
+        XCTAssertEqual(editorText, "***Hello***")
+        app.buttons["formatBar.bulletList"].click()
+        XCTAssertEqual(editorText, "- ***Hello***")
+    }
+
+    func testSettingsCanHideTheFormatBarAndTheSettingsButton() {
+        launch(seeding: ["f.md": seedNote("Hello")])
+        openNote("f")
+        XCTAssertTrue(app.buttons["formatBar.bold"].exists)
+        let gear = app.buttons["settingsButton"]
+        XCTAssertTrue(gear.exists)
+        gear.click()
+
+        let generalTab = app.toolbars.buttons["General"]
+        XCTAssertTrue(generalTab.waitForExistence(timeout: 5), "Settings didn't open")
+        generalTab.click()
+        let barToggle = app.checkBoxes["showFormatBarToggle"]
+        XCTAssertTrue(barToggle.waitForExistence(timeout: 5))
+        barToggle.click()
+        app.checkBoxes["showSettingsButtonToggle"].click()
+
+        let gone = NSPredicate { _, _ in !self.app.buttons["formatBar.bold"].exists && !self.app.buttons["settingsButton"].exists }
+        wait(for: [expectation(for: gone, evaluatedWith: nil)], timeout: 5)
+    }
+
     func testGlobalNewNoteShortcutIsInTheShortcutsSettings() {
         // The default, whatever this Mac's own QuickNotes is set to.
         let json = #"{"keyCode":16,"carbonModifiers":768,"keyName":"Y"}"#
@@ -563,7 +640,7 @@ final class QuickNotesUITests: XCTestCase {
 
     // MARK: - Find and replace
 
-    private var findField: XCUIElement { app.textFields["findField"] }
+    private var findField: XCUIElement { app.searchFields["findField"] }
     private var findCount: XCUIElement { app.staticTexts["findCount"] }
 
     func testFindShowsMatchCountAndStepsThroughMatches() {
@@ -581,7 +658,7 @@ final class QuickNotesUITests: XCTestCase {
         app.buttons["findPrevious"].click()
         XCTAssertEqual(findCount.value as? String, "3 of 3")
 
-        app.buttons["matchCase"].click() // stays on the same "cat"
+        app.descendants(matching: .any)["matchCase"].firstMatch.click() // stays on the same "cat"
         XCTAssertEqual(findCount.value as? String, "2 of 2")
     }
 
@@ -606,7 +683,7 @@ final class QuickNotesUITests: XCTestCase {
         app.buttons["replaceOne"].click()
         XCTAssertEqual(editorText, "dog Cat cat")
 
-        app.buttons["matchCase"].click()
+        app.descendants(matching: .any)["matchCase"].firstMatch.click()
         app.buttons["replaceAll"].click()
         XCTAssertEqual(editorText, "dog Cat dog")
         XCTAssertEqual(findCount.value as? String, "No results")

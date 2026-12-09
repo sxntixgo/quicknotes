@@ -35,8 +35,12 @@ enum ViewMode: String, CaseIterable, Identifiable {
 /// While you type, it re-renders once typing pauses, off the main thread.
 struct MarkdownPreview: NSViewRepresentable {
     let markdown: String
-    /// Folder that relative image paths are resolved against.
+    /// Folder that relative image paths are resolved against first.
     let baseURL: URL?
+    /// Tried next (the notes folder).
+    var fallbackBaseURL: URL? = nil
+    /// Fonts and colours (Settings → Styles).
+    var style: NoteStyle = NoteStyle.builtIns[0]
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -45,12 +49,14 @@ struct MarkdownPreview: NSViewRepresentable {
         webView.setAccessibilityIdentifier("markdownPreview")
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground") // no white flash in dark mode
-        webView.loadHTMLString(MarkdownRenderer.document(bodyHTML: ""), baseURL: nil)
+        webView.loadHTMLString(MarkdownRenderer.document(bodyHTML: "", style: style), baseURL: nil)
+        context.coordinator.shownStyle = style
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        context.coordinator.update(markdown: markdown, baseURL: baseURL, in: webView)
+        context.coordinator.update(markdown: markdown, baseURLs: [baseURL, fallbackBaseURL], in: webView)
+        context.coordinator.update(style: style, in: webView)
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -62,7 +68,7 @@ struct MarkdownPreview: NSViewRepresentable {
         static let typingPause: Duration = .milliseconds(150)
 
         private var isLoaded = false
-        private var source: (markdown: String, baseURL: URL?)?
+        private var source: (markdown: String, baseURLs: [URL?])?
         private var renderTask: Task<Void, Never>?
         /// Hash of the HTML on screen (not the HTML itself, which can be big).
         private var shownHash: Int?
@@ -70,10 +76,10 @@ struct MarkdownPreview: NSViewRepresentable {
 
         /// Renders `markdown` in the background; right away the first time,
         /// otherwise once typing pauses. A newer update cancels an older one.
-        func update(markdown: String, baseURL: URL?, in webView: WKWebView) {
-            if let source, source.markdown == markdown, source.baseURL == baseURL { return }
+        func update(markdown: String, baseURLs: [URL?], in webView: WKWebView) {
+            if let source, source.markdown == markdown, source.baseURLs == baseURLs { return }
             let isFirst = source == nil
-            source = (markdown, baseURL)
+            source = (markdown, baseURLs)
             renderTask?.cancel()
             renderTask = Task { [weak self, weak webView] in
                 if !isFirst {
@@ -81,7 +87,7 @@ struct MarkdownPreview: NSViewRepresentable {
                     guard !Task.isCancelled else { return }
                 }
                 let body = await Task.detached(priority: .userInitiated) {
-                    MarkdownRenderer.html(from: markdown, baseURL: baseURL)
+                    MarkdownRenderer.html(from: markdown, baseURL: baseURLs[0], fallbackBaseURL: baseURLs[1])
                 }.value
                 guard !Task.isCancelled, let self, let webView else { return }
                 self.show(body, in: webView)
@@ -89,6 +95,24 @@ struct MarkdownPreview: NSViewRepresentable {
         }
 
         func cancel() { renderTask?.cancel() }
+
+        var shownStyle: NoteStyle?
+        private var pendingStyle = false
+
+        /// Swaps the style sheet in place when the style changes.
+        func update(style: NoteStyle, in webView: WKWebView) {
+            guard style != shownStyle else { return }
+            shownStyle = style
+            guard isLoaded else { pendingStyle = true; return }
+            applyStyle(in: webView)
+        }
+
+        private func applyStyle(in webView: WKWebView) {
+            guard let css = shownStyle?.previewCSS,
+                  let data = try? JSONSerialization.data(withJSONObject: css, options: .fragmentsAllowed),
+                  let literal = String(data: data, encoding: .utf8) else { return }
+            webView.evaluateJavaScript("document.getElementById('note-style').textContent = \(literal);")
+        }
 
         /// Swaps the article's contents in place, so scroll position survives typing.
         private func show(_ body: String, in webView: WKWebView) {
@@ -103,6 +127,10 @@ struct MarkdownPreview: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isLoaded = true
+            if pendingStyle {
+                pendingStyle = false
+                applyStyle(in: webView)
+            }
             if let pending = pendingBody {
                 pendingBody = nil
                 show(pending, in: webView)

@@ -41,17 +41,7 @@ final class EditorStyler {
 /// Display-only Markdown styling for an NSTextView's storage.
 @MainActor
 enum MarkdownHighlighter {
-    static let fontSize: CGFloat = 13
-    static let baseFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-
-    static let baseAttributes: [NSAttributedString.Key: Any] = {
-        let para = NSMutableParagraphStyle()
-        para.lineSpacing = 2
-        return [.font: baseFont, .foregroundColor: NSColor.textColor, .paragraphStyle: para.copy()]
-    }()
-
-    private static let headingSizes: [CGFloat] = [22, 18, 16, 14, 13, 13]
-    private static let markerColor = NSColor.tertiaryLabelColor
+    static var baseAttributes: [NSAttributedString.Key: Any] { EditorPalette.current.baseAttributes }
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
         try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
@@ -68,14 +58,17 @@ enum MarkdownHighlighter {
 
     /// Styles `range` (whole paragraphs) of `storage`; `blocks` are the
     /// note's code blocks.
-    static func style(_ storage: NSTextStorage, in range: NSRange, blocks allBlocks: [MarkdownSyntax.CodeBlock]) {
+    static func style(_ storage: NSTextStorage, in range: NSRange, blocks allBlocks: [MarkdownSyntax.CodeBlock],
+                      palette: EditorPalette? = nil) {
+        let p = palette ?? .current
+        let markerColor = p.marker
         let string = storage.string
         let full = range
         guard full.length > 0 else { return }
 
         storage.beginEditing()
         defer { storage.endEditing() }
-        storage.setAttributes(baseAttributes, range: full)
+        storage.setAttributes(p.baseAttributes, range: full)
 
         // Code blocks first; everything else skips them.
         let blocks = allBlocks.filter { NSIntersectionRange($0.range, full).length > 0 }
@@ -83,7 +76,7 @@ enum MarkdownHighlighter {
         for block in blocks {
             let highlighted = CodeHighlighter.isSupported(block.language)
             storage.addAttributes([
-                .foregroundColor: highlighted ? NSColor.textColor : NSColor.systemPink,
+                .foregroundColor: highlighted ? p.text : p.code,
                 .backgroundColor: NSColor.quaternaryLabelColor.withAlphaComponent(0.08),
             ], range: block.range)
             storage.addAttribute(.foregroundColor, value: markerColor,
@@ -103,8 +96,7 @@ enum MarkdownHighlighter {
         }
 
         for h in MarkdownSyntax.headings(in: string, range: full, codeBlocks: code) {
-            let size = headingSizes[h.level - 1]
-            storage.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: size, weight: .bold), range: h.range)
+            storage.addAttributes([.font: p.headingFont(level: h.level), .foregroundColor: p.heading], range: h.range)
             let hashes = (string as NSString).range(of: "#", options: [], range: h.range)
             if hashes.location != NSNotFound {
                 storage.addAttribute(.foregroundColor, value: markerColor,
@@ -112,38 +104,38 @@ enum MarkdownHighlighter {
             }
         }
         for m in matches(quote) {
-            storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: m.range)
+            storage.addAttribute(.foregroundColor, value: p.quote, range: m.range)
             addTrait(.italicFontMask, to: storage, in: m.range)
         }
         for m in matches(listMarker) {
-            storage.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: m.range(at: 1))
+            storage.addAttribute(.foregroundColor, value: p.list, range: m.range(at: 1))
         }
         for m in matches(taskBox) {
-            storage.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: m.range(at: 1))
+            storage.addAttribute(.foregroundColor, value: p.list, range: m.range(at: 1))
         }
         for m in matches(rule) {
             storage.addAttribute(.foregroundColor, value: markerColor, range: m.range)
         }
         for m in matches(bold) {
             addTrait(.boldFontMask, to: storage, in: m.range)
-            dimDelimiters(m, width: 2, in: storage)
+            dimDelimiters(m, width: 2, in: storage, color: markerColor)
         }
         for m in matches(italic) {
             addTrait(.italicFontMask, to: storage, in: m.range)
-            dimDelimiters(m, width: 1, in: storage)
+            dimDelimiters(m, width: 1, in: storage, color: markerColor)
         }
         for m in matches(strike) {
             storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: m.range)
-            dimDelimiters(m, width: 2, in: storage)
+            dimDelimiters(m, width: 2, in: storage, color: markerColor)
         }
         for m in matches(link) {
             storage.addAttribute(.foregroundColor, value: markerColor, range: m.range)
-            storage.addAttribute(.foregroundColor, value: NSColor.linkColor, range: m.range(at: 1))
+            storage.addAttribute(.foregroundColor, value: p.link, range: m.range(at: 1))
         }
         // Inline code last so its styling wins over emphasis inside it.
         for m in matches(inlineCode) {
             storage.addAttributes([
-                .foregroundColor: NSColor.systemPink,
+                .foregroundColor: p.code,
                 .backgroundColor: NSColor.quaternaryLabelColor.withAlphaComponent(0.15),
             ], range: m.range)
         }
@@ -171,7 +163,7 @@ enum MarkdownHighlighter {
         }
     }
 
-    private static func dimDelimiters(_ m: NSTextCheckingResult, width: Int, in storage: NSTextStorage) {
+    private static func dimDelimiters(_ m: NSTextCheckingResult, width: Int, in storage: NSTextStorage, color markerColor: NSColor) {
         let r = m.range
         guard r.length >= width * 2 else { return }
         storage.addAttribute(.foregroundColor, value: markerColor, range: NSRange(location: r.location, length: width))

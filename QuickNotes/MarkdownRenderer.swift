@@ -1,17 +1,21 @@
 import Foundation
+import Markdown
 
-/// Converts a note's Markdown (CommonMark basics + GitHub tables, task lists
-/// and strikethrough) to HTML for the preview. Raw HTML in the note is shown
+/// Converts a note's Markdown (CommonMark + GitHub tables, task lists,
+/// strikethrough and autolinks, parsed by swift-markdown) to HTML for the
+/// preview. Raw HTML in the note is shown
 /// as text, never executed.
 nonisolated enum MarkdownRenderer {
-    /// - Parameter baseURL: the note's folder; relative image paths are
-    ///   resolved against it and loaded through `AssetURL`.
-    static func html(from markdown: String, baseURL: URL?) -> String {
-        let lines = markdown
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\t", with: "    ")
-            .components(separatedBy: "\n")
-        return resolvingInPageLinks(BlockParser(baseURL: baseURL).render(lines))
+    /// - Parameters:
+    ///   - baseURL: the note's folder; relative image paths are resolved
+    ///     against it and loaded through `AssetURL`.
+    ///   - fallbackBaseURL: tried when the image isn't in `baseURL` (the
+    ///     notes folder, for links written relative to it).
+    static func html(from markdown: String, baseURL: URL?, fallbackBaseURL: URL? = nil) -> String {
+        // Literal punctuation (no smart quotes), as typed.
+        let document = Document(parsing: markdown, options: [.disableSmartOpts, .disableSourcePosOpts])
+        var writer = HTMLWriter(baseURLs: [baseURL, fallbackBaseURL].compactMap { $0 })
+        return resolvingInPageLinks(writer.blocks(document.children))
     }
 
     // MARK: In-page links
@@ -53,12 +57,15 @@ nonisolated enum MarkdownRenderer {
     private static let inPageHref = try! NSRegularExpression(pattern: "href=\"#([^\"]*)\"")
 
     /// A complete page around rendered body HTML.
-    static func document(bodyHTML: String) -> String {
+    /// - Parameter style: fonts and colours added after the stylesheet
+    ///   (nil for printing, which keeps the default look).
+    static func document(bodyHTML: String, style: NoteStyle? = nil) -> String {
         """
         <!DOCTYPE html>
         <html><head><meta charset="utf-8">
         <meta name="color-scheme" content="light dark">
         <style>\(stylesheet)</style>
+        <style id="note-style">\(style?.previewCSS ?? "")</style>
         </head><body><article id="content">\(bodyHTML)</article>
         <script>\(script)</script></body></html>
         """
@@ -85,15 +92,15 @@ nonisolated enum MarkdownRenderer {
     @media (prefers-color-scheme: dark) { :root { --fg:#f5f5f7; --muted:#98989d; --border:#3a3a3c; --code-bg:#1c1c1e;
       --kw:#ff7ab2; --str:#ff8170; --num:#d9c97c; --com:#7f8c98; --type:#acf2e4; --fn:#78c2b3; --var:#4eb0cc;
       --meta:#fd8f3f; --ins:#56d364; --ins-bg:#12261e; --del:#f85149; --del-bg:#25171c; } }
-    body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, sans-serif; color: var(--fg); margin: 0; }
+    body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, sans-serif; color: var(--fg); margin: 0; background: var(--bg, transparent); }
     article { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }
     h1, h2 { border-bottom: 1px solid var(--border); padding-bottom: .25em; }
-    h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 .6em; }
-    a { color: #0a66d8; } img { max-width: 100%; }
+    h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 .6em; color: var(--heading, inherit); }
+    a { color: var(--link, #0a66d8); } img { max-width: 100%; }
     blockquote { margin: 0; padding: 0 1em; color: var(--muted); border-left: 4px solid var(--border); }
     hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }
     li.task { list-style: none; margin-left: -1.3em; }
-    code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: .15em .35em; border-radius: 4px; }
+    code { font: .87em ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--code-fg, inherit); background: var(--code-bg); padding: .15em .35em; border-radius: 4px; }
     figure.code { margin: 1em 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
     figure.code figcaption { font: 11px ui-monospace, Menlo, monospace;
       color: var(--muted); padding: 6px 12px; border-bottom: 1px solid var(--border); }
@@ -114,83 +121,88 @@ nonisolated enum MarkdownRenderer {
     """
 }
 
-// MARK: - Blocks
+// MARK: - HTML from swift-markdown's syntax tree
 
-nonisolated private final class BlockParser {
-    let baseURL: URL?
+/// Walks a parsed note (CommonMark + GitHub tables, task lists and
+/// strikethrough, via swift-markdown / cmark-gfm) and writes the preview's
+/// HTML. Raw HTML is shown as text, never run.
+nonisolated private struct HTMLWriter {
+    let baseURLs: [URL]
     /// How often each heading anchor was used, so repeats become `x-1`, `x-2`.
     private var slugCounts: [String: Int] = [:]
 
-    init(baseURL: URL?) { self.baseURL = baseURL }
+    init(baseURLs: [URL]) { self.baseURLs = baseURLs }
 
-    private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
-    private static let fence = re("^ {0,3}(```|~~~)\\s*([^`\\s]*)")
-    private static let heading = re("^ {0,3}(#{1,6})[ ]+(.*?)(?:[ ]+#+)?[ ]*$")
-    private static let rule = re("^ {0,3}([-*_])(?:[ ]*\\1){2,}[ ]*$")
-    private static let quote = re("^ {0,3}> ?(.*)$")
-    private static let listItem = re("^( *)([-*+]|(\\d{1,9})[.)])[ ]+(.*)$")
-    private static let tableSeparator = re("^ *\\|? *:?-+:? *(\\| *:?-+:? *)*\\|? *$")
-    private static let task = re("^\\[([ xX])\\][ ]+(.*)$")
-
-    func render(_ lines: [String]) -> String {
+    mutating func blocks(_ children: MarkupChildren) -> String {
         var out: [String] = []
-        var i = 0
-        while i < lines.count {
-            let line = lines[i]
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                i += 1
-            } else if let m = Self.fence.firstMatch(line) {
-                out.append(codeBlock(lines, &i, fence: m.group(1, in: line), language: m.group(2, in: line)))
-            } else if let m = Self.heading.firstMatch(line) {
-                let level = m.group(1, in: line).count
-                let (text, customID) = MarkdownSyntax.splitHeadingID(m.group(2, in: line))
-                let id = customID ?? uniqueSlug(text)
-                out.append("<h\(level) id=\"\(HTML.escape(id))\">\(Inline(baseURL: baseURL).render(text))</h\(level)>")
-                i += 1
-            } else if Self.rule.firstMatch(line) != nil {
-                out.append("<hr>")
-                i += 1
-            } else if Self.quote.firstMatch(line) != nil {
-                var inner: [String] = []
-                while i < lines.count, let m = Self.quote.firstMatch(lines[i]) {
-                    inner.append(m.group(1, in: lines[i]))
-                    i += 1
-                }
-                out.append("<blockquote>\n\(render(inner))\n</blockquote>")
-            } else if isTableStart(lines, i) {
-                out.append(table(lines, &i))
-            } else if Self.listItem.firstMatch(line) != nil {
-                out.append(list(lines, &i))
-            } else {
-                var para: [String] = []
-                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).isEmpty,
-                      para.isEmpty || !startsBlock(lines, i) {
-                    para.append(lines[i].trimmingCharacters(in: .whitespaces))
-                    i += 1
-                }
-                out.append("<p>\(Inline(baseURL: baseURL).render(para.joined(separator: "\n")))</p>")
-            }
+        for child in children {
+            let html = block(child)
+            if !html.isEmpty { out.append(html) }
         }
         return out.joined(separator: "\n")
     }
 
-    private func startsBlock(_ lines: [String], _ i: Int) -> Bool {
-        let l = lines[i]
-        return Self.fence.firstMatch(l) != nil || Self.heading.firstMatch(l) != nil || Self.rule.firstMatch(l) != nil
-            || Self.quote.firstMatch(l) != nil || Self.listItem.firstMatch(l) != nil || isTableStart(lines, i)
+    private mutating func block(_ node: Markup) -> String {
+        switch node {
+        case let h as Heading:
+            let (title, customID) = splitID(h)
+            let id = customID ?? uniqueSlug(title.plain)
+            return "<h\(h.level) id=\"\(HTML.escape(id))\">\(title.html)</h\(h.level)>"
+        case let p as Paragraph:
+            return "<p>\(inlines(p.children))</p>"
+        case let q as BlockQuote:
+            return "<blockquote>\n\(blocks(q.children))\n</blockquote>"
+        case let list as UnorderedList:
+            return "<ul>\n" + items(list.listItems) + "\n</ul>"
+        case let list as OrderedList:
+            let open = list.startIndex != 1 ? "<ol start=\"\(list.startIndex)\">" : "<ol>"
+            return open + "\n" + items(list.listItems) + "\n</ol>"
+        case let code as CodeBlock:
+            return codeBlock(code)
+        case is ThematicBreak:
+            return "<hr>"
+        case let html as HTMLBlock:
+            let raw = html.rawHTML.trimmingCharacters(in: .newlines)
+            return raw.isEmpty ? "" : "<p>\(HTML.escape(raw))</p>"
+        case let table as Table:
+            return self.table(table)
+        default:
+            return blocks(node.children)
+        }
     }
 
-    // MARK: Code
+    private mutating func items<S: Sequence<ListItem>>(_ items: S) -> String {
+        var out: [String] = []
+        for i in items { out.append(item(i)) }
+        return out.joined(separator: "\n")
+    }
 
-    private func codeBlock(_ lines: [String], _ i: inout Int, fence: String, language: String) -> String {
-        i += 1
-        var body: [String] = []
-        while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
-            body.append(lines[i])
-            i += 1
+    /// A list item's first paragraph sits directly in the `<li>` (as GitHub
+    /// shows tight lists); later blocks follow on their own lines.
+    private mutating func item(_ item: ListItem) -> String {
+        var open = "<li>"
+        var parts: [String] = []
+        for (i, child) in item.children.enumerated() {
+            if i == 0, let p = child as? Paragraph {
+                parts.append(inlines(p.children))
+            } else {
+                parts.append(block(child))
+            }
         }
-        i += 1 // closing fence (or past the end)
-        let code = body.joined(separator: "\n")
+        if let box = item.checkbox {
+            open = "<li class=\"task\">"
+            let checked = box == .checked ? " checked" : ""
+            if parts.isEmpty { parts = [""] }
+            parts[0] = "<input type=\"checkbox\" disabled\(checked)> " + parts[0]
+        }
+        guard parts.count > 1 else { return open + (parts.first ?? "") + "</li>" }
+        return open + parts[0] + "\n" + parts.dropFirst().joined(separator: "\n") + "\n</li>"
+    }
+
+    private func codeBlock(_ block: CodeBlock) -> String {
+        var code = block.code
+        if code.hasSuffix("\n") { code.removeLast() }
+        let language = (block.language ?? "").split(separator: " ").first.map(String.init) ?? ""
         guard !language.isEmpty else {
             return "<figure class=\"code\"><pre><code>\(HTML.escape(code))</code></pre></figure>"
         }
@@ -199,193 +211,97 @@ nonisolated private final class BlockParser {
             + CodeHighlighter.html(for: code, language: language) + "</code></pre></figure>"
     }
 
-    // MARK: Tables
-
-    private func isTableStart(_ lines: [String], _ i: Int) -> Bool {
-        guard i + 1 < lines.count, lines[i].contains("|") else { return false }
-        let sep = lines[i + 1]
-        return sep.contains("-") && (sep.contains("|") || lines[i].hasPrefix("|"))
-            && Self.tableSeparator.firstMatch(sep) != nil
-    }
-
-    private func table(_ lines: [String], _ i: inout Int) -> String {
-        let header = cells(lines[i])
-        let aligns: [String?] = cells(lines[i + 1]).map { spec in
-            switch (spec.hasPrefix(":"), spec.hasSuffix(":")) {
-            case (true, true): return "center"
-            case (true, false): return "left"
-            case (false, true): return "right"
-            default: return nil
-            }
-        }
-        i += 2
-        var rows: [[String]] = []
-        while i < lines.count, lines[i].contains("|"), !lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
-            rows.append(cells(lines[i]))
-            i += 1
-        }
-        let inline = Inline(baseURL: baseURL)
-        func row(_ values: [String], tag: String) -> String {
-            let tds = header.indices.map { c -> String in
-                let style = (c < aligns.count ? aligns[c] : nil).map { " style=\"text-align:\($0)\"" } ?? ""
-                return "<\(tag)\(style)>\(inline.render(c < values.count ? values[c] : ""))</\(tag)>"
-            }
-            return "<tr>\n" + tds.joined(separator: "\n") + "\n</tr>"
-        }
-        var html = "<table>\n<thead>\n\(row(header, tag: "th"))\n</thead>"
-        if !rows.isEmpty {
-            html += "\n<tbody>\n" + rows.map { row($0, tag: "td") }.joined(separator: "\n") + "\n</tbody>"
-        }
-        return html + "\n</table>"
-    }
-
-    private func cells(_ line: String) -> [String] {
-        let escapedPipe = "\u{E002}"
-        var s = line.replacingOccurrences(of: "\\|", with: escapedPipe).trimmingCharacters(in: .whitespaces)
-        if s.hasPrefix("|") { s.removeFirst() }
-        if s.hasSuffix("|") { s.removeLast() }
-        return s.components(separatedBy: "|").map {
-            $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: escapedPipe, with: "|")
-        }
-    }
-
-    // MARK: Lists
-
-    private func list(_ lines: [String], _ i: inout Int) -> String {
-        let first = Self.listItem.firstMatch(lines[i])!
-        let indent = first.group(1, in: lines[i]).count
-        let ordered = first.range(at: 3).location != NSNotFound
-        let start = ordered ? Int(first.group(3, in: lines[i])) ?? 1 : 1
-        var items: [String] = []
-        // Next non-blank line after a run of blanks, reused for the whole run.
-        var nextNonBlank: (after: Int, at: Int?)?
-
-        while i < lines.count, let m = Self.listItem.firstMatch(lines[i]),
-              m.group(1, in: lines[i]).count == indent, (m.range(at: 3).location != NSNotFound) == ordered {
-            var text = [m.group(4, in: lines[i])]
-            var children: [String] = []
-            i += 1
-            while i < lines.count {
-                let l = lines[i]
-                let blank = l.trimmingCharacters(in: .whitespaces).isEmpty
-                let lineIndent = l.prefix { $0 == " " }.count
-                if blank {
-                    // A blank line continues the item only if indented content follows.
-                    if nextNonBlank.map({ $0.after > i || ($0.at ?? .max) <= i }) ?? true {
-                        let found = lines[(i + 1)...].firstIndex { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-                        nextNonBlank = (after: i, at: found)
-                    }
-                    guard let next = nextNonBlank?.at,
-                          lines[next].prefix(while: { $0 == " " }).count > indent else { break }
-                    children.append("")
-                } else if lineIndent > indent {
-                    children.append(l)
-                } else if children.isEmpty, !startsBlock(lines, i) {
-                    text.append(l.trimmingCharacters(in: .whitespaces)) // lazy continuation
-                } else {
-                    break
+    private func table(_ table: Table) -> String {
+        let alignments = table.columnAlignments
+        let columns = max(table.maxColumnCount, alignments.count)
+        func row(_ cells: [Table.Cell], tag: String) -> String {
+            let html = (0..<columns).map { i -> String in
+                let style: String
+                switch i < alignments.count ? alignments[i] : nil {
+                case .left: style = " style=\"text-align:left\""
+                case .center: style = " style=\"text-align:center\""
+                case .right: style = " style=\"text-align:right\""
+                case nil: style = ""
                 }
-                i += 1
+                let content = i < cells.count ? inlines(cells[i].children) : ""
+                return "<\(tag)\(style)>\(content)</\(tag)>"
             }
-            items.append(listItem(text.joined(separator: "\n"), children: children, ordered: ordered))
+            return "<tr>\n" + html.joined(separator: "\n") + "\n</tr>"
         }
-        let tag = ordered ? "ol" : "ul"
-        let open = ordered && start != 1 ? "<ol start=\"\(start)\">" : "<\(tag)>"
-        return open + "\n" + items.joined(separator: "\n") + "\n</\(tag)>"
+        var out = "<table>\n<thead>\n" + row(Array(table.head.cells), tag: "th") + "\n</thead>"
+        let body: [String] = table.body.rows.map { row(Array($0.cells), tag: "td") }
+        if !body.isEmpty { out += "\n<tbody>\n" + body.joined(separator: "\n") + "\n</tbody>" }
+        return out + "\n</table>"
     }
 
-    private func listItem(_ text: String, children: [String], ordered: Bool) -> String {
-        let inline = Inline(baseURL: baseURL)
-        var open = "<li>"
-        var content = inline.render(text)
-        if !ordered, let t = Self.task.firstMatch(text) {
-            let checked = t.group(1, in: text) == " " ? "" : " checked"
-            open = "<li class=\"task\">"
-            content = "<input type=\"checkbox\" disabled\(checked)> " + inline.render(t.group(2, in: text))
-        }
-        guard children.contains(where: { !$0.isEmpty }) else { return open + content + "</li>" }
-        let minIndent = children.filter { !$0.isEmpty }.map { $0.prefix { $0 == " " }.count }.min() ?? 0
-        let dedented = children.map { $0.isEmpty ? $0 : String($0.dropFirst(minIndent)) }
-        return open + content + "\n" + render(dedented) + "\n</li>"
+    // MARK: Inline
+
+    private func inlines(_ children: MarkupChildren) -> String {
+        children.map { inline($0) }.joined()
     }
 
-    private func uniqueSlug(_ text: String) -> String {
-        let base = slug(text)
+    private func inline(_ node: Markup) -> String {
+        switch node {
+        case let t as Text: return HTML.escape(t.string)
+        case is SoftBreak: return "\n"
+        case is LineBreak: return "<br>\n"
+        case let e as Emphasis: return "<em>\(inlines(e.children))</em>"
+        case let s as Strong: return "<strong>\(inlines(s.children))</strong>"
+        case let s as Strikethrough: return "<del>\(inlines(s.children))</del>"
+        case let c as InlineCode: return "<code>\(HTML.escape(c.code))</code>"
+        case let h as InlineHTML: return HTML.escape(h.rawHTML)
+        case let link as Link:
+            let href = Self.safeHref(link.destination ?? "")
+            return "<a href=\"\(HTML.escape(href))\">\(inlines(link.children))</a>"
+        case let image as Image:
+            let title = image.title.map { " title=\"\(HTML.escape($0))\"" } ?? ""
+            return "<img src=\"\(HTML.escape(imageSource(image.source ?? "")))\" alt=\"\(HTML.escape(image.plainText))\"\(title)>"
+        default:
+            return inlines(node.children)
+        }
+    }
+
+    // MARK: Headings
+
+    /// The heading's HTML and plain text without a trailing `{#id}`, and that id.
+    private func splitID(_ heading: Heading) -> (title: (html: String, plain: String), id: String?) {
+        let children = Array(heading.children)
+        if let last = children.last as? Text {
+            let (rest, id) = MarkdownSyntax.splitHeadingID(last.string)
+            if let id {
+                let before = children.dropLast()
+                var html = before.map { inline($0) }.joined()
+                html += HTML.escape(rest)
+                let plain = before.map { ($0 as? PlainTextConvertibleMarkup)?.plainText ?? "" }.joined() + rest
+                return ((html.trimmingCharacters(in: .whitespaces), plain), id)
+            }
+        }
+        return ((inlines(heading.children), heading.plainText), nil)
+    }
+
+    private mutating func uniqueSlug(_ text: String) -> String {
+        let base = Self.slug(text)
         let seen = slugCounts[base, default: 0]
         slugCounts[base] = seen + 1
         return seen == 0 ? base : "\(base)-\(seen)"
     }
 
-    private func slug(_ text: String) -> String {
+    private static func slug(_ text: String) -> String {
         let words = text.lowercased().components(separatedBy: .whitespaces).map {
             $0.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" }
                 .map(String.init).joined()
         }
         return words.filter { !$0.isEmpty }.joined(separator: "-")
     }
-}
 
-// MARK: - Inline
+    // MARK: URLs
 
-nonisolated private struct Inline {
-    let baseURL: URL?
-
-    private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
-    private static let backslash = re("\\\\([!\"#$%&'()*+,\\-./:;<=>?@\\[\\\\\\]^_`{|}~])")
-    private static let code = re("(`+)(?!`)(.+?)(?<!`)\\1(?!`)")
-    private static let url = "((?:[^()\\s]|\\([^()\\s]*\\))+)(?:\\s+\"([^\"]*)\")?"
-    private static let image = re("!\\[([^\\]]*)\\]\\(" + url + "\\)")
-    private static let link = re("\\[([^\\]]+)\\]\\(" + url + "\\)")
-    private static let strong = re("(\\*\\*|__)(?=\\S)(.+?)(?<=\\S)\\1")
-    private static let em = re("(?<![*_\\w])([*_])(?![\\s*_])(.+?)(?<![\\s*_])\\1(?![*_\\w])")
-    private static let del = re("~~(?=\\S)(.+?)(?<=\\S)~~")
-
-    func render(_ text: String) -> String {
-        // Placeholders carry a per-call token so nested calls (link text)
-        // can't collide with this call's stash.
-        let token = UInt32.random(in: 0...UInt32.max)
-        var stash: [String] = []
-        func keep(_ html: String) -> String {
-            stash.append(html)
-            return "\u{E000}\(token).\(stash.count - 1)\u{E001}"
-        }
-
-        var s = text
-        s = Self.backslash.replace(in: s) { m, str in keep(HTML.escape(m.group(1, in: str))) }
-        s = Self.code.replace(in: s) { m, str in
-            keep("<code>\(HTML.escape(m.group(2, in: str).trimmingCharacters(in: .whitespaces)))</code>")
-        }
-        s = Self.image.replace(in: s) { m, str in
-            let alt = HTML.escape(m.group(1, in: str))
-            let title = m.range(at: 3).location != NSNotFound ? " title=\"\(HTML.escape(m.group(3, in: str)))\"" : ""
-            return keep("<img src=\"\(HTML.escape(imageSource(m.group(2, in: str))))\" alt=\"\(alt)\"\(title)>")
-        }
-        s = Self.link.replace(in: s) { m, str in
-            keep("<a href=\"\(HTML.escape(safeHref(m.group(2, in: str))))\">\(render(m.group(1, in: str)))</a>")
-        }
-        s = HTML.escape(s)
-        s = Self.strong.replace(in: s) { m, str in "<strong>\(m.group(2, in: str))</strong>" }
-        s = Self.em.replace(in: s) { m, str in "<em>\(m.group(2, in: str))</em>" }
-        s = Self.del.replace(in: s) { m, str in "<del>\(m.group(1, in: str))</del>" }
-
-        // One pass; an entry may contain earlier placeholders (e.g. code
-        // inside link text), which are restored the same way.
-        guard !stash.isEmpty else { return s }
-        let placeholder = try! NSRegularExpression(pattern: "\u{E000}\(token)\\.(\\d+)\u{E001}")
-        func restore(_ text: String) -> String {
-            placeholder.replace(in: text) { m, str in
-                Int(m.group(1, in: str)).flatMap { $0 < stash.count ? restore(stash[$0]) : nil } ?? ""
-            }
-        }
-        return restore(s)
-    }
-
-    private func scheme(of url: String) -> String? {
+    private static func scheme(of url: String) -> String? {
         guard let colon = url.firstIndex(of: ":"), !url[..<colon].contains("/") else { return nil }
         return url[..<colon].lowercased()
     }
 
-    private func safeHref(_ url: String) -> String {
+    private static func safeHref(_ url: String) -> String {
         guard let scheme = scheme(of: url) else { return url }
         return ["http", "https", "mailto", "file", "tel"].contains(scheme) ? url : "#"
     }
@@ -393,7 +309,7 @@ nonisolated private struct Inline {
     /// Remote and data: images are left as is; local image files are loaded
     /// through `AssetURL` (never embedded, so the HTML stays small).
     private func imageSource(_ src: String) -> String {
-        let scheme = scheme(of: src)
+        let scheme = Self.scheme(of: src)
         if scheme == "data" { return src.lowercased().hasPrefix("data:image/") ? src : "" }
         if scheme == "http" || scheme == "https" { return src }
 
@@ -402,7 +318,9 @@ nonisolated private struct Inline {
             fileURL = URL(string: src)
         } else if scheme == nil {
             let path = src.removingPercentEncoding ?? src
-            fileURL = path.hasPrefix("/") ? URL(fileURLWithPath: path) : baseURL?.appendingPathComponent(path)
+            fileURL = path.hasPrefix("/") ? URL(fileURLWithPath: path)
+                : baseURLs.lazy.map { $0.appendingPathComponent(path) }
+                    .first { FileManager.default.fileExists(atPath: $0.path) }
         } else {
             return ""
         }

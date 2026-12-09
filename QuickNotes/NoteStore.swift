@@ -14,7 +14,14 @@ final class NoteStore: ObservableObject {
     /// shortcut) all read/write the same notes and the same open note.
     static let shared = UITestSupport.isActive
         ? NoteStore(folderURL: UITestSupport.makeSeededNotesFolder(), persistsFolder: false)
-        : NoteStore()
+        : NoteStore(folderURL: defaultFolder, persistsFolder: false)
+
+    /// The built-in vault's folder: Documents/QuickNotes (inside the app's
+    /// sandbox container). `VaultStore` switches to other folders.
+    static var defaultFolder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("QuickNotes", isDirectory: true)
+    }
 
     /// Notes directly in the notes folder.
     @Published private(set) var rootNotes: [Note] = []

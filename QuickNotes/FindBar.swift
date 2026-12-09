@@ -122,90 +122,160 @@ final class FindModel: ObservableObject {
     }
 }
 
-/// Find and replace, floating at the top right of the editor.
+/// Find and replace, at the top right of the editor, built from standard
+/// macOS controls: a search field, Previous/Next as one segmented control,
+/// a Match Case toggle and a Done button, as in Safari's and Xcode's find bars.
 struct FindBar: View {
     @ObservedObject var find: FindModel
-    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
                 Button {
                     find.showsReplace.toggle()
                 } label: {
-                    Image(systemName: find.showsReplace ? "chevron.down" : "chevron.right")
-                        .frame(width: 12)
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(find.showsReplace ? 90 : 0))
                 }
                 .buttonStyle(.borderless)
+                .help(find.showsReplace ? "Hide Replace" : "Show Replace")
                 .accessibilityLabel(find.showsReplace ? "Hide Replace" : "Show Replace")
                 .accessibilityIdentifier("toggleReplace")
 
-                TextField("Find", text: $find.query)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 180)
-                    .focused($focused)
-                    .onSubmit { find.next() }
-                    .accessibilityIdentifier("findField")
+                FindSearchField(find: find)
+                    .frame(width: 200)
 
-                Button { find.toggleMatchCase() } label: {
-                    Text("Aa").font(.system(size: 12, weight: .semibold))
+                Toggle(isOn: $find.matchCase) { Text("Aa") }
+                    .toggleStyle(.button)
+                    .help("Match Case")
+                    .accessibilityLabel("Match Case")
+                    .accessibilityIdentifier("matchCase")
+
+                ControlGroup {
+                    Button { find.previous() } label: { Image(systemName: "chevron.left") }
+                        .help("Previous Match (⇧⌘G)")
+                        .accessibilityLabel("Previous Match")
+                        .accessibilityIdentifier("findPrevious")
+                    Button { find.next() } label: { Image(systemName: "chevron.right") }
+                        .help("Next Match (⌘G or Return)")
+                        .accessibilityLabel("Next Match")
+                        .accessibilityIdentifier("findNext")
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(find.matchCase ? Color.accentColor : Color.secondary)
-                .help(find.matchCase ? "Match Case: on" : "Match Case: off")
-                .accessibilityLabel("Match Case")
-                .accessibilityValue(find.matchCase ? "on" : "off")
-                .accessibilityIdentifier("matchCase")
+                .disabled(find.matches.isEmpty)
+                .fixedSize()
 
-                Text(find.status)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .frame(width: 70, alignment: .trailing)
-                    .accessibilityLabel("Matches")
-                    .accessibilityValue(find.status)
-                    .accessibilityIdentifier("findCount")
-
-                Button { find.previous() } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(.borderless)
-                    .disabled(find.matches.isEmpty)
-                    .help("Previous Match (⇧⌘G)")
-                    .accessibilityIdentifier("findPrevious")
-                Button { find.next() } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(.borderless)
-                    .disabled(find.matches.isEmpty)
-                    .help("Next Match (⌘G or Return)")
-                    .accessibilityIdentifier("findNext")
-                Button { find.close() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.borderless)
-                    .help("Close (Esc)")
+                Button("Done") { find.close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("closeFind")
             }
             if find.showsReplace {
-                HStack(spacing: 6) {
-                    Spacer().frame(width: 18)
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                     TextField("Replace", text: $find.replacement)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 180)
+                        .frame(width: 200)
                         .onSubmit { find.replaceCurrent() }
                         .accessibilityIdentifier("replaceField")
                     Button("Replace") { find.replaceCurrent() }
                         .disabled(find.current == nil)
                         .accessibilityIdentifier("replaceOne")
+                        .gridCellColumns(2)
                     Button("All") { find.replaceAll() }
                         .disabled(find.matches.isEmpty)
                         .help("Replace All")
+                        .accessibilityLabel("Replace All")
                         .accessibilityIdentifier("replaceAll")
                 }
-                .controlSize(.small)
             }
         }
-        .padding(8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
-        .shadow(radius: 4, y: 2)
-        .onChange(of: find.focusRequest, initial: true) { focused = true }
+        .controlSize(.regular)
+        .padding(10)
+        .background(.bar, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+    }
+}
+
+/// An `NSSearchField` (magnifying glass, clear button, match count inside
+/// the field). Return goes to the next match; Esc closes the find bar.
+private struct FindSearchField: NSViewRepresentable {
+    @ObservedObject var find: FindModel
+
+    func makeCoordinator() -> Coordinator { Coordinator(find: find) }
+
+    func makeNSView(context: Context) -> FocusingSearchField {
+        let field = FocusingSearchField()
+        field.placeholderString = "Find"
+        field.sendsSearchStringImmediately = true
+        field.delegate = context.coordinator
+        field.setAccessibilityIdentifier("findField")
+        (field.cell as? NSSearchFieldCell)?.searchMenuTemplate = nil
+        return field
+    }
+
+    func updateNSView(_ field: FocusingSearchField, context: Context) {
+        context.coordinator.find = find
+        if field.stringValue != find.query { field.stringValue = find.query }
+        if context.coordinator.focusRequest != find.focusRequest {
+            context.coordinator.focusRequest = find.focusRequest
+            field.requestFocus()
+        }
+    }
+
+    /// Takes the keyboard focus when asked, waiting until it's in a window.
+    final class FocusingSearchField: NSSearchField {
+        private var wantsFocus = false
+
+        func requestFocus() {
+            wantsFocus = true
+            DispatchQueue.main.async { [weak self] in self?.focusIfPossible() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            focusIfPossible()
+        }
+
+        private func focusIfPossible() {
+            guard wantsFocus, let window else { return }
+            wantsFocus = false
+            window.makeFirstResponder(self)
+            currentEditor()?.selectAll(nil)
+        }
+    }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var find: FindModel
+        var focusRequest = -1
+
+        init(find: FindModel) { self.find = find }
+
+        func controlTextDidChange(_ note: Notification) {
+            guard let field = note.object as? NSSearchField else { return }
+            find.query = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            switch selector {
+            case #selector(NSResponder.insertNewline(_:)): find.next(); return true
+            case #selector(NSResponder.cancelOperation(_:)): find.close(); return true
+            default: return false
+            }
+        }
+    }
+}
+
+/// The match count ("2 of 3"), shown under the find bar.
+private struct FindStatus: View {
+    @ObservedObject var find: FindModel
+
+    var body: some View {
+        Text(find.status)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .accessibilityLabel("Matches")
+            .accessibilityValue(find.status)
+            .accessibilityIdentifier("findCount")
     }
 }
 
@@ -215,7 +285,11 @@ struct FindOverlay: View {
 
     var body: some View {
         if find.isVisible {
-            FindBar(find: find).padding(10)
+            VStack(alignment: .trailing, spacing: 4) {
+                FindBar(find: find)
+                if !find.query.isEmpty { FindStatus(find: find).padding(.trailing, 6) }
+            }
+            .padding(10)
         }
     }
 }

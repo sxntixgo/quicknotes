@@ -1,6 +1,6 @@
 import Foundation
 
-struct Note: Identifiable, Hashable {
+nonisolated struct Note: Identifiable, Hashable, Sendable {
     /// The file URL on disk is used as the identity.
     let id: URL
     var title: String

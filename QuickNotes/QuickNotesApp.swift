@@ -8,6 +8,9 @@ struct QuickNotesApp: App {
 
     init() {
         UITestSupport.resetSavedUIState()
+        // Opens the last-used vault (UI tests use their own notes folder).
+        if !UITestSupport.isActive { _ = VaultStore.shared }
+        _ = StyleStore.shared // applies the chosen style
     }
 
     var body: some Scene {
@@ -60,6 +63,10 @@ private struct NoteCommands: Commands {
         let _ = MainWindow.open = { [openWindow] in openWindow(id: MainWindow.id) }
         let _ = MainWindow.openSettings = { [openSettings] in openSettings() }
 
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { UpdateChecker.shared.checkNow() }
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("New Note") {
                 let store = NoteStore.shared
@@ -87,6 +94,7 @@ private struct NoteCommands: Commands {
                 guard store.selectedNoteID != nil else { return }
                 NotePrinter.print(markdown: store.text, title: store.selectedNote?.title ?? "Note",
                                   baseURL: store.selectedNoteID?.deletingLastPathComponent(),
+                                  fallbackBaseURL: store.folderURL,
                                   from: NSApp.keyWindow ?? NSApp.mainWindow)
             }
             .keyboardShortcut(AppShortcut.print.keyboardShortcut)
@@ -95,6 +103,12 @@ private struct NoteCommands: Commands {
         // Our find bar replaces the system Find submenu (and frees ⌘E).
         CommandGroup(replacing: .textEditing) {
             Menu("Find") {
+                Button("Search All Notes…") {
+                    openWindow(id: MainWindow.id)
+                    NoteSearchModel.shared.focus()
+                }
+                .keyboardShortcut(AppShortcut.searchAllNotes.keyboardShortcut)
+                Divider()
                 Button("Find…") { openFind(replace: false) }
                     .keyboardShortcut(AppShortcut.find.keyboardShortcut)
                 Button("Find and Replace…") { openFind(replace: true) }

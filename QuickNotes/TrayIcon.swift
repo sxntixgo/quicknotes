@@ -21,6 +21,7 @@ final class TrayIcon: NSObject {
         }
         menu.addItem(entry("New Note", #selector(newNote)))
         menu.addItem(entry("Settings…", #selector(openSettings)))
+        menu.addItem(entry("Check for Updates…", #selector(checkForUpdates)))
         menu.addItem(.separator())
         menu.addItem(entry("Quit QuickNotes", #selector(quit)))
         item.menu = menu
@@ -41,6 +42,10 @@ final class TrayIcon: NSObject {
     @objc private func openSettings() {
         NSApp.activate()
         MainWindow.openSettings?()
+    }
+
+    @objc private func checkForUpdates() {
+        UpdateChecker.shared.checkNow()
     }
 
     @objc private func quit() {

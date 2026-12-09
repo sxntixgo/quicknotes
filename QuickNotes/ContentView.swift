@@ -6,6 +6,10 @@ struct ContentView: View {
     @StateObject private var editor = EditorController()
     @AppStorage(ViewMode.storageKey) private var mode: ViewMode = .edit
     @AppStorage(OutlineSettings.storageKey) private var showOutline = false
+    @AppStorage(EditorChrome.showFormatBarKey) private var showFormatBar = EditorChrome.showFormatBarDefault
+    @AppStorage(EditorChrome.showSettingsButtonKey) private var showSettingsButton = EditorChrome.showSettingsButtonDefault
+    @Environment(\.openSettings) private var openSettings
+    @ObservedObject private var styles = StyleStore.shared
     @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
@@ -52,6 +56,17 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
                     .help("Editor, split or rendered preview (⇧⌘E / ⇧⌘S / ⇧⌘P)")
                 }
+                if showSettingsButton {
+                    ToolbarItem {
+                        Button {
+                            openSettings()
+                        } label: {
+                            Label("Settings", systemImage: "gearshape")
+                        }
+                        .accessibilityIdentifier("settingsButton")
+                        .help("Settings (⌘,)")
+                    }
+                }
                 ToolbarItem {
                     Button {
                         showOutline.toggle()
@@ -84,17 +99,21 @@ private extension ContentView {
     /// The editor is the source of the text, so it doesn't need redrawing
     /// as you type; it's updated when the note changes.
     func editorView(_ noteID: URL) -> some View {
-        MarkdownEditor(
-            text: Binding(get: { store.text }, set: { store.edit($0) }),
-            noteID: noteID,
-            controller: editor
-        )
-        .overlay(alignment: .topTrailing) { FindOverlay(find: editor.find) }
+        VStack(spacing: 0) {
+            if showFormatBar { FormatBar(editor: editor) }
+            MarkdownEditor(
+                text: Binding(get: { store.text }, set: { store.edit($0) }),
+                noteID: noteID,
+                controller: editor
+            )
+            .overlay(alignment: .topTrailing) { FindOverlay(find: editor.find) }
+        }
     }
 
     var preview: some View {
         DocumentReader(document: store.document) { text in
-            MarkdownPreview(markdown: text, baseURL: store.folderURL)
+            MarkdownPreview(markdown: text, baseURL: store.selectedNoteID?.deletingLastPathComponent(),
+                            fallbackBaseURL: store.folderURL, style: styles.current)
         }
     }
 }

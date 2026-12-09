@@ -42,6 +42,18 @@ final class EditorController: ObservableObject {
 
     fileprivate func textDidChange() { find.refresh(keepingSelection: true) }
 
+    /// A match to select once `note` has loaded (from global search).
+    var pendingSelection: (note: URL, range: NSRange)?
+
+    /// Selects `range`, scrolls to it and flashes it.
+    func select(_ range: NSRange) {
+        guard let tv = textView, NSMaxRange(range) <= (tv.string as NSString).length else { return }
+        tv.setSelectedRange(range)
+        tv.scrollRangeToVisible(range)
+        tv.window?.makeFirstResponder(tv)
+        tv.showFindIndicator(for: range)
+    }
+
     /// Moves the caret to `range`, scrolls it to the top of the editor and
     /// flashes it.
     func reveal(_ range: NSRange) {
@@ -72,10 +84,10 @@ struct MarkdownEditor: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = true
-        scroll.backgroundColor = .textBackgroundColor
+        scroll.backgroundColor = EditorPalette.current.background
 
         // TextKit 1, so the outline can map character ranges to positions.
-        let tv = NSTextView(usingTextLayoutManager: false)
+        let tv = NoteTextView(usingTextLayoutManager: false)
         tv.minSize = .zero
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         tv.isVerticallyResizable = true
@@ -95,6 +107,8 @@ struct MarkdownEditor: NSViewRepresentable {
         tv.delegate = context.coordinator
         tv.textStorage?.delegate = context.coordinator
         tv.setAccessibilityIdentifier("noteEditor")
+        tv.insertionPointColor = EditorPalette.current.text
+        context.coordinator.observeStyle(tv, scroll: scroll)
 
         scroll.documentView = tv
         controller.textView = tv
@@ -106,6 +120,7 @@ struct MarkdownEditor: NSViewRepresentable {
         context.coordinator.parent = self
         guard let tv = scroll.documentView as? NSTextView else { return }
         controller.textView = tv
+        (tv as? NoteTextView)?.noteURL = noteID
 
         let switchedNote = context.coordinator.noteID != noteID
         if switchedNote || tv.string != text {
@@ -122,6 +137,11 @@ struct MarkdownEditor: NSViewRepresentable {
         if switchedNote {
             let find = controller.find
             DispatchQueue.main.async { find.refresh(keepingSelection: false) }
+            if let pending = controller.pendingSelection, pending.note == noteID {
+                controller.pendingSelection = nil
+                let controller = controller
+                DispatchQueue.main.async { controller.select(pending.range) }
+            }
         }
     }
 
@@ -135,6 +155,26 @@ struct MarkdownEditor: NSViewRepresentable {
         private var needsFullRestyle = false
 
         init(_ parent: MarkdownEditor) { self.parent = parent }
+
+        nonisolated(unsafe) private var styleObserver: (any NSObjectProtocol)?
+
+        /// Restyles the note when Settings → Styles changes.
+        func observeStyle(_ tv: NSTextView, scroll: NSScrollView) {
+            styleObserver = NotificationCenter.default.addObserver(
+                forName: .noteStyleChanged, object: nil, queue: .main
+            ) { [weak self, weak tv, weak scroll] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let tv else { return }
+                    scroll?.backgroundColor = EditorPalette.current.background
+                    tv.insertionPointColor = EditorPalette.current.text
+                    self.restyleAll(tv)
+                }
+            }
+        }
+
+        deinit {
+            if let styleObserver { NotificationCenter.default.removeObserver(styleObserver) }
+        }
 
         func restyleAll(_ tv: NSTextView) {
             guard let storage = tv.textStorage else { return }
@@ -169,6 +209,30 @@ struct MarkdownEditor: NSViewRepresentable {
             }
             parent.text = tv.string
             parent.controller.textDidChange()
+        }
+    }
+}
+
+/// Pasting an image saves it beside the note and inserts a link to it
+/// (`PastedImage`); everything else pastes as plain text.
+final class NoteTextView: NSTextView {
+    var noteURL: URL?
+
+    /// A plain-text view disables Paste when the clipboard holds only an
+    /// image; QuickNotes can paste that.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), isEditable, noteURL != nil,
+           PastedImage.hasImage(on: .general) {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override func paste(_ sender: Any?) {
+        if let noteURL, let markdown = PastedImage.markdown(from: .general, besideNote: noteURL) {
+            insertText(markdown, replacementRange: selectedRange())
+        } else {
+            super.paste(sender)
         }
     }
 }

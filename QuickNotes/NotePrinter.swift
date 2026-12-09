@@ -12,10 +12,10 @@ final class NotePrinter: NSObject, WKNavigationDelegate {
     private let title: String
     private weak var window: NSWindow?
 
-    static func print(markdown: String, title: String, baseURL: URL?, from window: NSWindow?) {
+    static func print(markdown: String, title: String, baseURL: URL?, fallbackBaseURL: URL?, from window: NSWindow?) {
         let printer = NotePrinter(title: title, window: window)
         active.insert(printer)
-        let body = MarkdownRenderer.html(from: markdown, baseURL: baseURL)
+        let body = MarkdownRenderer.html(from: markdown, baseURL: baseURL, fallbackBaseURL: fallbackBaseURL)
         printer.webView.loadHTMLString(MarkdownRenderer.document(bodyHTML: body), baseURL: nil)
     }
 

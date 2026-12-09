@@ -61,13 +61,14 @@ nonisolated struct KeyCombo: Codable, Hashable {
 /// QuickNotes's own fixed menu shortcuts. Like the Format defaults they use
 /// ⌘key, or ⇧⌘key as the second choice, and never ⌃ or ⌥.
 enum AppShortcut: CaseIterable {
-    case newNote, newFolder, find, findAndReplace, findNext, findPrevious, print
+    case newNote, newFolder, searchAllNotes, find, findAndReplace, findNext, findPrevious, print
     case editorOnly, editorAndPreview, previewOnly, outline
 
     var title: String {
         switch self {
         case .newNote: "New Note"
         case .newFolder: "New Folder"
+        case .searchAllNotes: "Search All Notes"
         case .find: "Find"
         case .findAndReplace: "Find and Replace"
         case .findNext: "Find Next"
@@ -84,6 +85,7 @@ enum AppShortcut: CaseIterable {
         switch self {
         case .newNote: KeyCombo("n", [.command])
         case .newFolder: KeyCombo("n", [.command, .shift])
+        case .searchAllNotes: KeyCombo("l", [.command, .shift])
         case .find: KeyCombo("f", [.command])
         case .findAndReplace: KeyCombo("f", [.command, .shift])
         case .findNext: KeyCombo("g", [.command])
