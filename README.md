@@ -8,9 +8,9 @@ Notes are plain `.md` files in a folder, so any other editor can open them.
 
 ## Download
 
-Get `QuickNotes-1.2.dmg` from the
+Get `QuickNotes-1.2.1.dmg` from the
 [latest release](https://github.com/sxntixgo/quicknotes/releases/latest),
-open it and drag QuickNotes to Applications. Requires **macOS 27.2** or later.
+open it and drag QuickNotes to Applications. Requires **macOS 15.7** or later.
 
 The app isn't notarized (it has no Developer ID signature). The first time you
 open it, macOS blocks it: go to **System Settings → Privacy & Security** and

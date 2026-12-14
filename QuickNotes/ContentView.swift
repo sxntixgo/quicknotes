@@ -64,15 +64,15 @@ struct ContentView: View {
                     .buttonStyle(.chrome)
                     .labelStyle(.iconOnly)
                 }
-                .sharedBackgroundVisibility(.hidden)
+                .hidingSharedBackground()
                 // The formatting bar, while the editor is showing.
                 if showFormatBar, store.selectedNoteID != nil, mode != .preview {
                     ToolbarItem {
                         FormatBar(editor: editor)
                     }
-                    .sharedBackgroundVisibility(.hidden)
+                    .hidingSharedBackground()
                 }
-                ToolbarSpacer(.fixed)
+                FixedToolbarSpacer()
                 ToolbarItem {
                     HStack(spacing: 2) {
                         ForEach(ViewMode.allCases) { m in
@@ -84,8 +84,8 @@ struct ContentView: View {
                     }
                     .labelStyle(.iconOnly)
                 }
-                .sharedBackgroundVisibility(.hidden)
-                ToolbarSpacer(.fixed)
+                .hidingSharedBackground()
+                FixedToolbarSpacer()
                 ToolbarItem {
                     HStack(spacing: 2) {
                         if showPrintButton {
@@ -118,7 +118,7 @@ struct ContentView: View {
                     .buttonStyle(.chrome)
                     .labelStyle(.iconOnly)
                 }
-                .sharedBackgroundVisibility(.hidden)
+                .hidingSharedBackground()
             }
         }
         .frame(minWidth: 760, minHeight: 500)

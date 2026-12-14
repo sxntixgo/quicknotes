@@ -46,3 +46,25 @@ extension ButtonStyle where Self == ChromeButtonStyle {
     static func chrome(isOn: Bool) -> ChromeButtonStyle { ChromeButtonStyle(isOn: isOn) }
     static var chromeText: ChromeButtonStyle { ChromeButtonStyle(isText: true) }
 }
+
+// macOS 26 groups toolbar items on a shared glass background. These keep the
+// plain look there and do nothing on earlier systems, which have no glass.
+extension ToolbarContent {
+    @ToolbarContentBuilder
+    func hidingSharedBackground() -> some ToolbarContent {
+        if #available(macOS 26, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
+/// A fixed gap between toolbar groups on macOS 26 and later.
+struct FixedToolbarSpacer: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed)
+        }
+    }
+}
